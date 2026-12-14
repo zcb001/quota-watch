@@ -147,3 +147,99 @@ export function parseCsv(text) {
     };
   });
 }
+
+export const SKILLS_KEY = "quota-watch:skills:v1";
+export const TEMPLATES_KEY = "quota-watch:templates:v1";
+export const USAGE_KEY = "quota-watch:usage:v1";
+
+export function normalizeTags(value) {
+  const tags = Array.isArray(value) ? value : String(value || "").split(/[,，]/);
+  return [...new Set(tags.map((tag) => String(tag).trim()).filter(Boolean))];
+}
+
+export function normalizeSkill(skill = {}) {
+  return {
+    id: skill.id || crypto.randomUUID(),
+    name: String(skill.name || "未命名 Skill").trim(),
+    source: String(skill.source || "").trim(),
+    purpose: String(skill.purpose || "").trim(),
+    tags: normalizeTags(skill.tags),
+    installCommand: String(skill.installCommand || "").trim(),
+  };
+}
+
+export function searchSkills(skills, query = "") {
+  const q = query.trim().toLowerCase();
+  if (!q) return [...skills];
+  return skills.filter((skill) => [skill.name, skill.source, skill.purpose, skill.installCommand, ...(skill.tags || [])]
+    .join(" ").toLowerCase().includes(q));
+}
+
+export function calculateModelCost({ inputTokens = 0, outputTokens = 0, cachedTokens = 0,
+  inputPricePerMillion = 0, outputPricePerMillion = 0, cachedPricePerMillion = 0,
+  requestsPerDay = 1, daysPerMonth = 30 } = {}) {
+  const n = (value) => Math.max(0, Number(value) || 0);
+  const perRequest = (n(inputTokens) * n(inputPricePerMillion)
+    + n(outputTokens) * n(outputPricePerMillion)
+    + n(cachedTokens) * n(cachedPricePerMillion)) / 1_000_000;
+  return {
+    perRequest,
+    daily: perRequest * n(requestsPerDay),
+    monthly: perRequest * n(requestsPerDay) * n(daysPerMonth),
+    totalTokens: n(inputTokens) + n(outputTokens) + n(cachedTokens),
+  };
+}
+
+export function normalizeTemplate(template = {}) {
+  return {
+    id: template.id || crypto.randomUUID(),
+    title: String(template.title || "未命名模板").trim(),
+    category: String(template.category || "Prompt").trim(),
+    tags: normalizeTags(template.tags),
+    content: String(template.content || ""),
+  };
+}
+
+export function searchTemplates(templates, query = "") {
+  const q = query.trim().toLowerCase();
+  if (!q) return [...templates];
+  return templates.filter((template) => [template.title, template.category, template.content, ...(template.tags || [])]
+    .join(" ").toLowerCase().includes(q));
+}
+
+export function parseTemplatesImport(text) {
+  const data = JSON.parse(text);
+  const templates = Array.isArray(data) ? data : data.templates;
+  if (!Array.isArray(templates)) throw new Error("模板文件格式不正确");
+  return templates.map(normalizeTemplate);
+}
+
+export function normalizeUsage(record = {}) {
+  return {
+    id: record.id || crypto.randomUUID(),
+    date: String(record.date || new Date().toISOString().slice(0, 10)),
+    model: String(record.model || "未命名模型").trim(),
+    requests: Math.max(0, Number(record.requests) || 0),
+    inputTokens: Math.max(0, Number(record.inputTokens) || 0),
+    outputTokens: Math.max(0, Number(record.outputTokens) || 0),
+    cachedTokens: Math.max(0, Number(record.cachedTokens) || 0),
+    cost: Math.max(0, Number(record.cost) || 0),
+    currency: String(record.currency || "USD"),
+  };
+}
+
+export function summarizeUsage(records) {
+  const byModel = new Map();
+  for (const raw of records) {
+    const record = normalizeUsage(raw);
+    const current = byModel.get(record.model) || { model: record.model, requests: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0, totalTokens: 0, cost: 0, currency: record.currency };
+    current.requests += record.requests;
+    current.inputTokens += record.inputTokens;
+    current.outputTokens += record.outputTokens;
+    current.cachedTokens += record.cachedTokens;
+    current.totalTokens += record.inputTokens + record.outputTokens + record.cachedTokens;
+    if (current.currency === record.currency) current.cost += record.cost;
+    byModel.set(record.model, current);
+  }
+  return [...byModel.values()].sort((a, b) => b.cost - a.cost || b.totalTokens - a.totalTokens);
+}

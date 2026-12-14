@@ -1,4 +1,4 @@
-import { SERVICE_PRESETS, STORAGE_KEY, expiringItems, getPreset, parseCsv, parseImport, presetFormValues, remainingPercent, sortItems, statusFor, summarize, toCsv, validateItem } from "./logic.js";
+import { SERVICE_PRESETS, SKILLS_KEY, STORAGE_KEY, TEMPLATES_KEY, USAGE_KEY, calculateModelCost, expiringItems, getPreset, normalizeSkill, normalizeTemplate, normalizeUsage, parseCsv, parseImport, parseTemplatesImport, presetFormValues, remainingPercent, searchSkills, searchTemplates, sortItems, statusFor, summarize, summarizeUsage, toCsv, validateItem } from "./logic.js";
 
 const $ = (id) => document.getElementById(id);
 let items = load();
@@ -124,3 +124,114 @@ $("notifyBtn").addEventListener("click", async () => {
   new Notification("QuotaWatch 到期提醒", { body: due.length ? due.map((item) => `${item.name}：${statusFor(item).label}`).join("\n") : "未来 14 天没有服务到期", icon:"icon.svg" });
 });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+
+
+function loadList(key) { try { return JSON.parse(localStorage.getItem(key)) || []; } catch { return []; } }
+function saveList(key, value) { localStorage.setItem(key, JSON.stringify(value)); }
+async function copyText(text, button) {
+  try { await navigator.clipboard.writeText(text); const old = button.textContent; button.textContent = "已复制"; setTimeout(() => button.textContent = old, 1200); }
+  catch { prompt("复制下面的内容：", text); }
+}
+function tagsHtml(tags = []) { return tags.length ? `<div class="tags">${tags.map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`).join("")}</div>` : ""; }
+
+// Skills 收藏夹
+let skills = loadList(SKILLS_KEY).map(normalizeSkill);
+function renderSkills() {
+  const visible = searchSkills(skills, $("skillSearch").value);
+  $("skillList").innerHTML = visible.length ? visible.map((skill) => `<article class="mini-item">
+    <h3>${escapeHtml(skill.name)}</h3>${skill.purpose ? `<p>${escapeHtml(skill.purpose)}</p>` : ""}${tagsHtml(skill.tags)}
+    ${skill.installCommand ? `<code>${escapeHtml(skill.installCommand)}</code>` : ""}
+    <div class="card-actions">${skill.installCommand ? `<button data-copy-skill="${skill.id}">复制安装命令</button>` : ""}${skill.source ? `<a href="${escapeHtml(skill.source)}" target="_blank" rel="noreferrer">来源</a>` : ""}<button data-edit-skill="${skill.id}">编辑</button><button data-delete-skill="${skill.id}">删除</button></div>
+  </article>`).join("") : `<div class="empty">还没有收藏 Skill。</div>`;
+}
+$("skillForm").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const skill = normalizeSkill({ id:$("skillId").value || undefined, name:$("skillName").value, source:$("skillSource").value, purpose:$("skillPurpose").value, tags:$("skillTags").value, installCommand:$("skillInstallCommand").value });
+  const index = skills.findIndex((entry) => entry.id === skill.id);
+  if (index >= 0) skills[index] = skill; else skills.unshift(skill);
+  saveList(SKILLS_KEY, skills); event.target.reset(); $("skillId").value = ""; renderSkills();
+});
+$("skillResetBtn").addEventListener("click", () => { $("skillForm").reset(); $("skillId").value = ""; });
+$("skillSearch").addEventListener("input", renderSkills);
+$("skillList").addEventListener("click", (event) => {
+  const copyId = event.target.dataset.copySkill, editId = event.target.dataset.editSkill, deleteId = event.target.dataset.deleteSkill;
+  if (copyId) copyText(skills.find((entry) => entry.id === copyId)?.installCommand || "", event.target);
+  if (editId) { const skill = skills.find((entry) => entry.id === editId); $("skillId").value = skill.id; $("skillName").value = skill.name; $("skillSource").value = skill.source; $("skillPurpose").value = skill.purpose; $("skillTags").value = skill.tags.join(", "); $("skillInstallCommand").value = skill.installCommand; $("skillsPanel").scrollIntoView({ behavior:"smooth" }); }
+  if (deleteId && confirm("删除这个 Skill 收藏吗？")) { skills = skills.filter((entry) => entry.id !== deleteId); saveList(SKILLS_KEY, skills); renderSkills(); }
+});
+
+// 大模型调用成本计算器
+function renderCost() {
+  const result = calculateModelCost({
+    inputTokens:$("costInputTokens").value, outputTokens:$("costOutputTokens").value, cachedTokens:$("costCachedTokens").value,
+    inputPricePerMillion:$("costInputPrice").value, outputPricePerMillion:$("costOutputPrice").value, cachedPricePerMillion:$("costCachedPrice").value,
+    requestsPerDay:$("costRequestsPerDay").value, daysPerMonth:$("costDaysPerMonth").value,
+  });
+  const currency = $("costCurrency").value;
+  $("costResult").innerHTML = [
+    ["单次成本", money(result.perRequest, currency)], ["每日成本", money(result.daily, currency)],
+    ["月度成本", money(result.monthly, currency)], ["单次总 Token", result.totalTokens.toLocaleString()],
+  ].map(([label, value]) => `<article><span>${label}</span><strong>${value}</strong></article>`).join("");
+}
+$("costForm").addEventListener("input", renderCost);
+
+// Prompt / Skill 模板库
+let templates = loadList(TEMPLATES_KEY).map(normalizeTemplate);
+function renderTemplates() {
+  const visible = searchTemplates(templates, $("templateSearch").value);
+  $("templateList").innerHTML = visible.length ? visible.map((template) => `<article class="mini-item">
+    <h3>${escapeHtml(template.title)}</h3><p>${escapeHtml(template.category)}</p>${tagsHtml(template.tags)}<p>${escapeHtml(template.content)}</p>
+    <div class="card-actions"><button data-copy-template="${template.id}">复制模板</button><button data-edit-template="${template.id}">编辑</button><button data-delete-template="${template.id}">删除</button></div>
+  </article>`).join("") : `<div class="empty">还没有保存模板。</div>`;
+}
+$("templateForm").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const template = normalizeTemplate({ id:$("templateId").value || undefined, title:$("templateTitle").value, category:$("templateCategory").value, tags:$("templateTags").value, content:$("templateContent").value });
+  const index = templates.findIndex((entry) => entry.id === template.id);
+  if (index >= 0) templates[index] = template; else templates.unshift(template);
+  saveList(TEMPLATES_KEY, templates); event.target.reset(); $("templateCategory").value = "Prompt"; $("templateId").value = ""; renderTemplates();
+});
+$("templateResetBtn").addEventListener("click", () => { $("templateForm").reset(); $("templateCategory").value = "Prompt"; $("templateId").value = ""; });
+$("templateSearch").addEventListener("input", renderTemplates);
+$("templateList").addEventListener("click", (event) => {
+  const copyId = event.target.dataset.copyTemplate, editId = event.target.dataset.editTemplate, deleteId = event.target.dataset.deleteTemplate;
+  if (copyId) copyText(templates.find((entry) => entry.id === copyId)?.content || "", event.target);
+  if (editId) { const template = templates.find((entry) => entry.id === editId); $("templateId").value = template.id; $("templateTitle").value = template.title; $("templateCategory").value = template.category; $("templateTags").value = template.tags.join(", "); $("templateContent").value = template.content; $("templatesPanel").scrollIntoView({ behavior:"smooth" }); }
+  if (deleteId && confirm("删除这个模板吗？")) { templates = templates.filter((entry) => entry.id !== deleteId); saveList(TEMPLATES_KEY, templates); renderTemplates(); }
+});
+$("templateExportBtn").addEventListener("click", () => {
+  const blob = new Blob([JSON.stringify({ version:1, exportedAt:new Date().toISOString(), templates }, null, 2)], { type:"application/json" });
+  const link = Object.assign(document.createElement("a"), { href:URL.createObjectURL(blob), download:"quota-watch-templates.json" });
+  link.click(); URL.revokeObjectURL(link.href);
+});
+$("templateImportInput").addEventListener("change", async (event) => {
+  const file = event.target.files[0]; if (!file) return;
+  try { templates = parseTemplatesImport(await file.text()); saveList(TEMPLATES_KEY, templates); renderTemplates(); }
+  catch (error) { alert(`模板导入失败：${error.message}`); }
+});
+
+// 模型调用用量记录
+let usage = loadList(USAGE_KEY).map(normalizeUsage);
+function renderUsage() {
+  const summary = summarizeUsage(usage);
+  $("usageSummary").innerHTML = summary.length ? summary.map((entry) => `<article><span>${escapeHtml(entry.model)}</span><strong>${money(entry.cost, entry.currency)}</strong><span>${entry.requests.toLocaleString()} 次请求 · ${entry.totalTokens.toLocaleString()} Token</span></article>`).join("") : "";
+  $("usageList").innerHTML = usage.length ? [...usage].reverse().map((record) => `<article class="mini-item">
+    <h3>${escapeHtml(record.model)} · ${escapeHtml(record.date)}</h3>
+    <p>${record.requests.toLocaleString()} 次请求，输入 ${record.inputTokens.toLocaleString()} / 输出 ${record.outputTokens.toLocaleString()} / 缓存 ${record.cachedTokens.toLocaleString()} Token，成本 ${money(record.cost, record.currency)}</p>
+    <div class="card-actions"><button data-delete-usage="${record.id}">删除</button></div>
+  </article>`).join("") : `<div class="empty">还没有用量记录。</div>`;
+}
+$("usageDate").value = new Date().toISOString().slice(0, 10);
+$("usageForm").addEventListener("submit", (event) => {
+  event.preventDefault();
+  usage.push(normalizeUsage({ date:$("usageDate").value, model:$("usageModel").value, requests:$("usageRequests").value,
+    inputTokens:$("usageInputTokens").value, outputTokens:$("usageOutputTokens").value, cachedTokens:$("usageCachedTokens").value,
+    cost:$("usageCost").value, currency:$("usageCurrency").value }));
+  saveList(USAGE_KEY, usage); renderUsage();
+});
+$("usageList").addEventListener("click", (event) => {
+  const deleteId = event.target.dataset.deleteUsage;
+  if (deleteId && confirm("删除这条用量记录吗？")) { usage = usage.filter((entry) => entry.id !== deleteId); saveList(USAGE_KEY, usage); renderUsage(); }
+});
+
+renderSkills(); renderCost(); renderTemplates(); renderUsage();

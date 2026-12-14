@@ -75,6 +75,69 @@
     </section>
 
     <section id="cards" class="cards" aria-live="polite"></section>
+
+    <section class="panel" id="skillsPanel">
+      <div class="panel-head"><h2>Skills 收藏夹</h2><span class="hint">来源、用途、标签与安装命令</span></div>
+      <form id="skillForm">
+        <input type="hidden" id="skillId" />
+        <label>Skill 名称*<input id="skillName" required placeholder="例如 photo-retouch-pro" /></label>
+        <label>来源链接<input id="skillSource" type="url" placeholder="https://github.com/…" /></label>
+        <label>用途<input id="skillPurpose" placeholder="例如 人像精修" /></label>
+        <label>标签<input id="skillTags" placeholder="图片, 美颜" /></label>
+        <label class="wide">安装命令<input id="skillInstallCommand" placeholder="例如 npx skills add owner/repo" /></label>
+        <div class="form-actions wide"><button class="primary" type="submit">保存 Skill</button><button class="secondary" type="button" id="skillResetBtn">清空</button></div>
+      </form>
+      <div class="toolbar"><input id="skillSearch" type="search" placeholder="搜索 Skill、用途或标签…" /></div>
+      <div id="skillList" class="mini-list"></div>
+    </section>
+
+    <section class="panel" id="calculatorPanel">
+      <div class="panel-head"><h2>大模型调用成本计算器</h2><span class="hint">单价按每 100 万 Token</span></div>
+      <form id="costForm">
+        <label>模型<input id="costModel" placeholder="例如 gpt-5 / Muse / DeepSeek" /></label>
+        <label>币种<select id="costCurrency"><option>USD</option><option>CNY</option><option>EUR</option><option>JPY</option></select></label>
+        <label>输入 Token<input id="costInputTokens" type="number" min="0" value="10000" /></label>
+        <label>输出 Token<input id="costOutputTokens" type="number" min="0" value="2000" /></label>
+        <label>缓存 Token<input id="costCachedTokens" type="number" min="0" value="0" /></label>
+        <label>输入单价<input id="costInputPrice" type="number" min="0" step="any" value="0" /></label>
+        <label>输出单价<input id="costOutputPrice" type="number" min="0" step="any" value="0" /></label>
+        <label>缓存单价<input id="costCachedPrice" type="number" min="0" step="any" value="0" /></label>
+        <label>每日请求数<input id="costRequestsPerDay" type="number" min="0" value="100" /></label>
+        <label>每月天数<input id="costDaysPerMonth" type="number" min="0" max="31" value="30" /></label>
+      </form>
+      <div id="costResult" class="result-grid" aria-live="polite"></div>
+    </section>
+
+    <section class="panel" id="templatesPanel">
+      <div class="panel-head"><h2>Prompt / Skill 模板库</h2><div class="hero-actions"><button id="templateExportBtn" class="secondary" type="button">导出模板</button><label class="secondary file-label">导入模板<input id="templateImportInput" type="file" accept="application/json" hidden /></label></div></div>
+      <form id="templateForm">
+        <input type="hidden" id="templateId" />
+        <label>标题*<input id="templateTitle" required placeholder="例如 代码审查" /></label>
+        <label>分类<input id="templateCategory" value="Prompt" /></label>
+        <label>标签<input id="templateTags" placeholder="编程, 审查" /></label>
+        <label class="wide">模板内容*<textarea id="templateContent" required rows="5" placeholder="把常用 Prompt 或 Skill 调用模板放在这里"></textarea></label>
+        <div class="form-actions wide"><button class="primary" type="submit">保存模板</button><button class="secondary" type="button" id="templateResetBtn">清空</button></div>
+      </form>
+      <div class="toolbar"><input id="templateSearch" type="search" placeholder="搜索模板…" /></div>
+      <div id="templateList" class="mini-list"></div>
+    </section>
+
+    <section class="panel" id="usagePanel">
+      <div class="panel-head"><h2>模型调用用量记录</h2><span class="hint">按模型汇总请求、Token 与成本</span></div>
+      <form id="usageForm">
+        <label>日期<input id="usageDate" type="date" /></label>
+        <label>模型*<input id="usageModel" required placeholder="例如 openrouter/model" /></label>
+        <label>请求数<input id="usageRequests" type="number" min="0" value="1" /></label>
+        <label>输入 Token<input id="usageInputTokens" type="number" min="0" value="0" /></label>
+        <label>输出 Token<input id="usageOutputTokens" type="number" min="0" value="0" /></label>
+        <label>缓存 Token<input id="usageCachedTokens" type="number" min="0" value="0" /></label>
+        <label>成本<input id="usageCost" type="number" min="0" step="any" value="0" /></label>
+        <label>币种<select id="usageCurrency"><option>USD</option><option>CNY</option><option>EUR</option><option>JPY</option></select></label>
+        <div class="form-actions wide"><button class="primary" type="submit">添加用量</button></div>
+      </form>
+      <div id="usageSummary" class="result-grid"></div>
+      <div id="usageList" class="mini-list"></div>
+    </section>
     <p class="privacy">数据只保存在当前浏览器 localStorage 中，不会上传。换设备前请先导出 JSON。</p>
   </main>
 
