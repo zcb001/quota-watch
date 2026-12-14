@@ -47,3 +47,11 @@ textarea { width:100%; padding:11px 12px; border:1px solid var(--line); border-r
 .result-grid span { color:var(--muted); font-size:12px; display:block; }
 .result-grid strong { display:block; margin-top:5px; font-size:20px; word-break:break-word; }
 @media (max-width:820px) { .result-grid{grid-template-columns:repeat(2,1fr)} }
+.mini-item pre { margin:8px 0; padding:11px; border-radius:9px; background:var(--card); overflow-x:auto; white-space:pre; font-size:13px; line-height:1.55; }
+.palette { position:fixed; inset:0; background:rgba(10,10,25,.55); display:flex; align-items:flex-start; justify-content:center; padding:12vh 16px 16px; z-index:50; }
+.palette[hidden] { display:none; }
+.palette-box { width:min(560px,100%); background:var(--card); border:1px solid var(--line); border-radius:16px; padding:12px; box-shadow:0 24px 60px rgba(0,0,0,.35); }
+.palette-box input { width:100%; padding:12px; border:1px solid var(--line); border-radius:11px; background:var(--bg); color:var(--text); font:inherit; }
+.palette-list { display:grid; gap:4px; margin-top:10px; max-height:50vh; overflow-y:auto; }
+.palette-item { text-align:left; padding:11px 12px; border:0; border-radius:10px; background:transparent; color:var(--text); font:inherit; cursor:pointer; }
+.palette-item.active, .palette-item:hover { background:var(--bg); outline:1px solid var(--line); }

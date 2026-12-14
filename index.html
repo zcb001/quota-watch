@@ -140,9 +140,107 @@
       <div id="usageSummary" class="result-grid"></div>
       <div id="usageList" class="mini-list"></div>
     </section>
+
+    <section class="panel" id="modelPricesPanel">
+      <div class="panel-head"><h2>模型价格预设库</h2><span class="hint">单价按每 100 万 Token，可套用到成本计算器</span></div>
+      <form id="modelPriceForm">
+        <label>模型名*<input id="priceModel" required placeholder="例如 gpt-4o-mini" /></label>
+        <label>币种<select id="priceCurrency"><option>USD</option><option>CNY</option><option>EUR</option><option>JPY</option></select></label>
+        <label>输入单价<input id="priceInput" type="number" min="0" step="any" value="0" /></label>
+        <label>输出单价<input id="priceOutput" type="number" min="0" step="any" value="0" /></label>
+        <label>缓存单价<input id="priceCached" type="number" min="0" step="any" value="0" /></label>
+        <div class="form-actions wide"><button class="primary" type="submit">保存价格预设</button></div>
+      </form>
+      <div class="toolbar"><input id="priceSearch" type="search" placeholder="搜索模型…" /></div>
+      <div id="priceList" class="mini-list"></div>
+    </section>
+
+    <section class="panel" id="tokenPanel">
+      <div class="panel-head"><h2>Token 估算器</h2><span class="hint">本地启发式估算，中英文均可</span></div>
+      <form id="tokenForm">
+        <label class="wide">粘贴文本<textarea id="tokenText" rows="5" placeholder="把要发送给模型的文本粘贴到这里"></textarea></label>
+      </form>
+      <div id="tokenResult" class="result-grid" aria-live="polite"></div>
+      <div class="form-actions"><button id="tokenApplyBtn" class="secondary" type="button">填入成本计算器输入 Token</button></div>
+    </section>
+
+    <section class="panel" id="apiCodePanel">
+      <div class="panel-head"><h2>API 请求代码生成器</h2><span class="hint">API Key 只用占位符，不保存真实 Key</span></div>
+      <form id="apiCodeForm">
+        <label>Base URL<input id="apiBaseUrl" value="https://api.openai.com/v1" /></label>
+        <label>模型<input id="apiModel" value="gpt-4o-mini" /></label>
+        <label class="wide">提示词<textarea id="apiPrompt" rows="3">你好，请用一句话介绍你自己。</textarea></label>
+      </form>
+      <div id="apiCodeList" class="mini-list"></div>
+    </section>
+
+    <section class="panel" id="skillInstallPanel">
+      <div class="panel-head"><h2>Skill 安装命令生成器</h2><span class="hint">生成后可复制或存入 Skills 收藏夹</span></div>
+      <form id="skillInstallForm">
+        <label>工具 / 来源<select id="installTool"><option value="skills">npx skills add（GitHub 仓库）</option><option value="git">git clone（GitHub 仓库）</option><option value="npm">npm 包</option><option value="pip">pip 包</option><option value="uv">uv tool 包</option></select></label>
+        <label>仓库或包名<input id="installSource" placeholder="owner/repo 或包名" /></label>
+        <label>收藏名称<input id="installName" placeholder="保存到收藏夹时用的名称" /></label>
+      </form>
+      <div id="installResult" class="mini-list"></div>
+    </section>
+
+    <section class="panel" id="exhaustPanel">
+      <div class="panel-head"><h2>额度耗尽预测</h2><span class="hint">按每日消耗估算可用天数</span></div>
+      <form id="exhaustForm">
+        <label>剩余额度<input id="exhaustRemaining" type="number" min="0" step="any" value="1000" /></label>
+        <label>每日消耗<input id="exhaustDaily" type="number" min="0" step="any" value="50" /></label>
+      </form>
+      <div id="exhaustResult" class="result-grid" aria-live="polite"></div>
+    </section>
+
+    <section class="panel" id="statusPagesPanel">
+      <div class="panel-head"><h2>AI 服务状态页收藏</h2><span class="hint">服务异常时先看官方状态页</span></div>
+      <form id="statusPageForm">
+        <label>服务名*<input id="statusName" required placeholder="例如 OpenAI" /></label>
+        <label>状态页链接*<input id="statusUrl" type="url" required placeholder="https://status.openai.com" /></label>
+        <label>备注<input id="statusNotes" placeholder="例如 API 状态" /></label>
+        <div class="form-actions wide"><button class="primary" type="submit">保存状态页</button></div>
+      </form>
+      <div class="toolbar"><input id="statusSearch" type="search" placeholder="搜索状态页…" /></div>
+      <div id="statusList" class="mini-list"></div>
+    </section>
+
+    <section class="panel" id="budgetPanel">
+      <div class="panel-head"><h2>预算告警阈值</h2><span class="hint">按人民币月费合计判断</span></div>
+      <form id="budgetForm">
+        <label>月度预算（¥）<input id="budgetAmount" type="number" min="0" step="any" value="0" /></label>
+        <label>告警百分比（%）<input id="budgetAlertPercent" type="number" min="0" max="100" value="80" /></label>
+      </form>
+      <div id="budgetResult" class="result-grid" aria-live="polite"></div>
+    </section>
+
+    <section class="panel" id="backupPanel">
+      <div class="panel-head"><h2>全量备份与恢复</h2><span class="hint">服务、Skills、模板、用量、价格、状态页与预算</span></div>
+      <div class="form-actions">
+        <button id="backupExportBtn" class="primary" type="button">导出全量备份 JSON</button>
+        <label class="secondary file-label">导入全量备份<input id="backupImportInput" type="file" accept="application/json" hidden /></label>
+        <span id="backupMessage" role="status"></span>
+      </div>
+    </section>
+
+    <section class="panel" id="reportPanel">
+      <div class="panel-head"><h2>Markdown 报告导出</h2><span class="hint">按 Ctrl/Cmd+K 可打开命令面板快速跳转</span></div>
+      <div class="form-actions">
+        <button id="reportDownloadBtn" class="primary" type="button">下载 Markdown 报告</button>
+        <button id="reportCopyBtn" class="secondary" type="button">复制 Markdown 报告</button>
+        <button id="paletteOpenBtn" class="secondary" type="button">打开命令面板（Ctrl/Cmd+K）</button>
+      </div>
+    </section>
     <p class="privacy">数据只保存在当前浏览器 localStorage 中，不会上传。换设备前请先导出 JSON。</p>
   </main>
 
+
+  <div id="commandPalette" class="palette" hidden role="dialog" aria-modal="true" aria-label="命令面板">
+    <div class="palette-box">
+      <input id="paletteInput" type="search" placeholder="搜索板块或动作，↑↓ 选择，Enter 执行，Esc 关闭" />
+      <div id="paletteList" class="palette-list" role="listbox"></div>
+    </div>
+  </div>
   <script type="module" src="app.js"></script>
 </body>
 </html>

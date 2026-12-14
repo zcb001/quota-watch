@@ -1,4 +1,4 @@
-import { SERVICE_PRESETS, SKILLS_KEY, STORAGE_KEY, TEMPLATES_KEY, USAGE_KEY, calculateModelCost, expiringItems, getPreset, normalizeSkill, normalizeTemplate, normalizeUsage, parseCsv, parseImport, parseTemplatesImport, presetFormValues, remainingPercent, renewItem, renewalCycleLabel, searchSkills, searchTemplates, sortItems, statusFor, summarize, summarizeUsage, toCsv, validateItem } from "./logic.js";
+import { BUDGET_KEY, MODEL_PRICES_KEY, SERVICE_PRESETS, SKILLS_KEY, STATUS_PAGES_KEY, STORAGE_KEY, TEMPLATES_KEY, USAGE_KEY, budgetStatus, buildBackup, buildMarkdownReport, calculateModelCost, estimateTokens, expiringItems, filterCommands, generateApiCode, generateSkillInstallCommand, getPreset, normalizeModelPrice, normalizeSkill, normalizeStatusPage, normalizeTemplate, normalizeUsage, parseBackup, parseCsv, parseImport, parseTemplatesImport, predictExhaustion, presetFormValues, remainingPercent, renewItem, renewalCycleLabel, searchModelPrices, searchSkills, searchStatusPages, searchTemplates, sortItems, statusFor, summarize, summarizeUsage, toCsv, validateItem } from "./logic.js";
 
 const $ = (id) => document.getElementById(id);
 let items = load();
@@ -244,3 +244,202 @@ $("usageList").addEventListener("click", (event) => {
 });
 
 renderSkills(); renderCost(); renderTemplates(); renderUsage();
+
+
+// ===== 手动功能（不计入定时迭代进度）=====
+function downloadFile(name, content, type) {
+  const blob = new Blob([content], { type });
+  const link = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: name });
+  link.click(); URL.revokeObjectURL(link.href);
+}
+
+// 1. 模型价格预设库
+let modelPrices = loadList(MODEL_PRICES_KEY).map(normalizeModelPrice);
+function renderModelPrices() {
+  const visible = searchModelPrices(modelPrices, $("priceSearch").value);
+  $("priceList").innerHTML = visible.length ? visible.map((entry) => `<article class="mini-item">
+    <h3>${escapeHtml(entry.model)}</h3>
+    <p>输入 ${entry.inputPricePerMillion} / 输出 ${entry.outputPricePerMillion} / 缓存 ${entry.cachedPricePerMillion} ${escapeHtml(entry.currency)}（每百万 Token）</p>
+    <div class="card-actions"><button data-apply-price="${entry.id}">套用到成本计算器</button><button data-delete-price="${entry.id}">删除</button></div>
+  </article>`).join("") : `<div class="empty">还没有价格预设。</div>`;
+}
+$("modelPriceForm").addEventListener("submit", (event) => {
+  event.preventDefault();
+  modelPrices.unshift(normalizeModelPrice({ model:$("priceModel").value, currency:$("priceCurrency").value,
+    inputPricePerMillion:$("priceInput").value, outputPricePerMillion:$("priceOutput").value, cachedPricePerMillion:$("priceCached").value }));
+  saveList(MODEL_PRICES_KEY, modelPrices); event.target.reset(); renderModelPrices();
+});
+$("priceSearch").addEventListener("input", renderModelPrices);
+$("priceList").addEventListener("click", (event) => {
+  const applyId = event.target.dataset.applyPrice, deleteId = event.target.dataset.deletePrice;
+  if (applyId) {
+    const entry = modelPrices.find((item) => item.id === applyId);
+    $("costModel").value = entry.model; $("costCurrency").value = entry.currency;
+    $("costInputPrice").value = entry.inputPricePerMillion; $("costOutputPrice").value = entry.outputPricePerMillion;
+    $("costCachedPrice").value = entry.cachedPricePerMillion; renderCost();
+    $("calculatorPanel").scrollIntoView({ behavior:"smooth" });
+  }
+  if (deleteId && confirm("删除这个价格预设吗？")) { modelPrices = modelPrices.filter((item) => item.id !== deleteId); saveList(MODEL_PRICES_KEY, modelPrices); renderModelPrices(); }
+});
+
+// 2. Token 估算器
+function renderTokenEstimate() {
+  const result = estimateTokens($("tokenText").value);
+  $("tokenResult").innerHTML = [["估算 Token", result.tokens.toLocaleString()], ["字符数", result.characters.toLocaleString()],
+    ["英文词数", result.words.toLocaleString()], ["中日韩字符", result.cjkCharacters.toLocaleString()]]
+    .map(([label, value]) => `<article><span>${label}</span><strong>${value}</strong></article>`).join("");
+  return result;
+}
+$("tokenText").addEventListener("input", renderTokenEstimate);
+$("tokenApplyBtn").addEventListener("click", () => {
+  $("costInputTokens").value = renderTokenEstimate().tokens; renderCost();
+  $("calculatorPanel").scrollIntoView({ behavior:"smooth" });
+});
+
+// 3. API 请求代码生成器
+function renderApiCode() {
+  const code = generateApiCode({ baseUrl:$("apiBaseUrl").value, model:$("apiModel").value, prompt:$("apiPrompt").value });
+  $("apiCodeList").innerHTML = [["curl", code.curl], ["Python", code.python], ["JavaScript", code.javascript]]
+    .map(([label, value]) => `<article class="mini-item"><h3>${label}</h3><pre>${escapeHtml(value)}</pre>
+      <div class="card-actions"><button data-copy-code="${label}">复制 ${label} 代码</button></div></article>`).join("");
+  $("apiCodeList").querySelectorAll("[data-copy-code]").forEach((button) => {
+    button.addEventListener("click", () => copyText(code[button.dataset.copyCode.toLowerCase()], button));
+  });
+}
+$("apiCodeForm").addEventListener("input", renderApiCode);
+
+// 4. Skill 安装命令生成器
+function renderInstallCommand() {
+  const command = generateSkillInstallCommand({ tool:$("installTool").value, source:$("installSource").value });
+  $("installResult").innerHTML = command ? `<article class="mini-item"><code>${escapeHtml(command)}</code>
+    <div class="card-actions"><button id="installCopyBtn">复制命令</button><button id="installSaveBtn">保存到 Skills 收藏夹</button></div></article>`
+    : `<div class="empty">输入仓库或包名后生成安装命令。</div>`;
+  if (!command) return;
+  $("installCopyBtn").addEventListener("click", (event) => copyText(command, event.target));
+  $("installSaveBtn").addEventListener("click", () => {
+    skills.unshift(normalizeSkill({ name:$("installName").value || $("installSource").value, source:"", purpose:"", tags:[], installCommand:command }));
+    saveList(SKILLS_KEY, skills); renderSkills(); $("skillsPanel").scrollIntoView({ behavior:"smooth" });
+  });
+}
+$("skillInstallForm").addEventListener("input", renderInstallCommand);
+
+// 5. 额度耗尽预测
+function renderExhaustion() {
+  const result = predictExhaustion({ remaining:$("exhaustRemaining").value, dailyUse:$("exhaustDaily").value });
+  $("exhaustResult").innerHTML = [["预计可用天数", result.days === null ? "不限" : result.days.toFixed(1)],
+    ["预计耗尽日期", result.date || "—"], ["说明", result.label]]
+    .map(([label, value]) => `<article><span>${label}</span><strong>${escapeHtml(value)}</strong></article>`).join("");
+}
+$("exhaustForm").addEventListener("input", renderExhaustion);
+
+// 6. AI 服务状态页收藏
+let statusPages = loadList(STATUS_PAGES_KEY).map(normalizeStatusPage);
+function renderStatusPages() {
+  const visible = searchStatusPages(statusPages, $("statusSearch").value);
+  $("statusList").innerHTML = visible.length ? visible.map((entry) => `<article class="mini-item">
+    <h3>${escapeHtml(entry.name)}</h3>${entry.notes ? `<p>${escapeHtml(entry.notes)}</p>` : ""}
+    <div class="card-actions"><a href="${escapeHtml(entry.url)}" target="_blank" rel="noreferrer">打开状态页</a><button data-delete-status="${entry.id}">删除</button></div>
+  </article>`).join("") : `<div class="empty">还没有收藏状态页。</div>`;
+}
+$("statusPageForm").addEventListener("submit", (event) => {
+  event.preventDefault();
+  statusPages.unshift(normalizeStatusPage({ name:$("statusName").value, url:$("statusUrl").value, notes:$("statusNotes").value }));
+  saveList(STATUS_PAGES_KEY, statusPages); event.target.reset(); renderStatusPages();
+});
+$("statusSearch").addEventListener("input", renderStatusPages);
+$("statusList").addEventListener("click", (event) => {
+  const deleteId = event.target.dataset.deleteStatus;
+  if (deleteId && confirm("删除这个状态页收藏吗？")) { statusPages = statusPages.filter((item) => item.id !== deleteId); saveList(STATUS_PAGES_KEY, statusPages); renderStatusPages(); }
+});
+
+// 7. 预算告警阈值
+let budgetSettings = (() => { try { return JSON.parse(localStorage.getItem(BUDGET_KEY)) || { budget:0, alertPercent:80 }; } catch { return { budget:0, alertPercent:80 }; } })();
+function renderBudget() {
+  const monthlyCost = summarize(items).monthlyCost;
+  const status = budgetStatus({ monthlyCost, budget:budgetSettings.budget, alertPercent:budgetSettings.alertPercent });
+  $("budgetResult").innerHTML = [["人民币月费", money(monthlyCost)], ["月度预算", money(budgetSettings.budget)],
+    ["预算使用率", `${status.percent.toFixed(0)}%`], ["状态", status.label]]
+    .map(([label, value]) => `<article><span>${label}</span><strong>${escapeHtml(value)}</strong></article>`).join("");
+}
+$("budgetAmount").value = budgetSettings.budget;
+$("budgetAlertPercent").value = budgetSettings.alertPercent;
+$("budgetForm").addEventListener("input", () => {
+  budgetSettings = { budget:Number($("budgetAmount").value) || 0, alertPercent:Number($("budgetAlertPercent").value) || 0 };
+  localStorage.setItem(BUDGET_KEY, JSON.stringify(budgetSettings)); renderBudget();
+});
+new MutationObserver(renderBudget).observe($("statCost"), { childList:true, characterData:true, subtree:true });
+
+// 8. 全量备份与恢复
+$("backupExportBtn").addEventListener("click", () => {
+  downloadFile("quota-watch-backup.json", JSON.stringify(buildBackup({
+    items, skills, templates, usage, modelPrices, statusPages, budget:budgetSettings,
+  }), null, 2), "application/json");
+});
+$("backupImportInput").addEventListener("change", async (event) => {
+  const file = event.target.files[0]; if (!file) return;
+  try {
+    const data = parseBackup(await file.text());
+    if (!confirm("导入将覆盖当前全部本地数据，确定继续吗？")) return;
+    items = data.items; skills = data.skills; templates = data.templates; usage = data.usage;
+    modelPrices = data.modelPrices; statusPages = data.statusPages;
+    if (data.budget) { budgetSettings = data.budget; $("budgetAmount").value = budgetSettings.budget; $("budgetAlertPercent").value = budgetSettings.alertPercent; localStorage.setItem(BUDGET_KEY, JSON.stringify(budgetSettings)); }
+    save(); saveList(SKILLS_KEY, skills); saveList(TEMPLATES_KEY, templates); saveList(USAGE_KEY, usage);
+    saveList(MODEL_PRICES_KEY, modelPrices); saveList(STATUS_PAGES_KEY, statusPages);
+    render(); renderSkills(); renderTemplates(); renderUsage(); renderModelPrices(); renderStatusPages(); renderBudget();
+    $("backupMessage").textContent = "全量备份已恢复。";
+  } catch (error) { alert(`备份导入失败：${error.message}`); }
+  event.target.value = "";
+});
+
+// 10. Markdown 报告导出
+function currentReport() { return buildMarkdownReport({ items, skills, templates, usage }); }
+$("reportDownloadBtn").addEventListener("click", () => downloadFile("quota-watch-report.md", currentReport(), "text/markdown;charset=utf-8"));
+$("reportCopyBtn").addEventListener("click", (event) => copyText(currentReport(), event.target));
+
+// 9. 命令面板与快捷键
+const paletteCommands = [
+  ["添加服务", "servicesPanel form", () => window.scrollTo({ top:0, behavior:"smooth" })],
+  ["Skills 收藏夹", "skills", () => $("skillsPanel").scrollIntoView({ behavior:"smooth" })],
+  ["大模型调用成本计算器", "cost calculator", () => $("calculatorPanel").scrollIntoView({ behavior:"smooth" })],
+  ["Prompt / Skill 模板库", "templates prompt", () => $("templatesPanel").scrollIntoView({ behavior:"smooth" })],
+  ["模型调用用量记录", "usage", () => $("usagePanel").scrollIntoView({ behavior:"smooth" })],
+  ["模型价格预设库", "model prices", () => $("modelPricesPanel").scrollIntoView({ behavior:"smooth" })],
+  ["Token 估算器", "token", () => $("tokenPanel").scrollIntoView({ behavior:"smooth" })],
+  ["API 请求代码生成器", "api code curl python javascript", () => $("apiCodePanel").scrollIntoView({ behavior:"smooth" })],
+  ["Skill 安装命令生成器", "install command", () => $("skillInstallPanel").scrollIntoView({ behavior:"smooth" })],
+  ["额度耗尽预测", "exhaustion predict", () => $("exhaustPanel").scrollIntoView({ behavior:"smooth" })],
+  ["AI 服务状态页收藏", "status pages", () => $("statusPagesPanel").scrollIntoView({ behavior:"smooth" })],
+  ["预算告警阈值", "budget", () => $("budgetPanel").scrollIntoView({ behavior:"smooth" })],
+  ["全量备份与恢复", "backup restore", () => $("backupPanel").scrollIntoView({ behavior:"smooth" })],
+  ["导出 JSON", "export json", () => $("exportBtn").click()],
+  ["导出 CSV", "export csv", () => $("exportCsvBtn").click()],
+  ["开启到期通知", "notification", () => $("notifyBtn").click()],
+  ["导出全量备份", "backup export", () => $("backupExportBtn").click()],
+  ["下载 Markdown 报告", "markdown report", () => $("reportDownloadBtn").click()],
+].map(([title, keywords, run]) => ({ title, keywords, run }));
+let paletteVisible = [], paletteIndex = 0;
+function renderPalette() {
+  paletteVisible = filterCommands(paletteCommands, $("paletteInput").value);
+  paletteIndex = Math.max(0, Math.min(paletteIndex, paletteVisible.length - 1));
+  $("paletteList").innerHTML = paletteVisible.length ? paletteVisible.map((command, index) =>
+    `<button type="button" role="option" aria-selected="${index === paletteIndex}" class="palette-item${index === paletteIndex ? " active" : ""}" data-palette-index="${index}">${escapeHtml(command.title)}</button>`).join("")
+    : `<div class="empty">没有匹配的命令。</div>`;
+}
+function openPalette() { $("commandPalette").hidden = false; $("paletteInput").value = ""; paletteIndex = 0; renderPalette(); $("paletteInput").focus(); }
+function closePalette() { $("commandPalette").hidden = true; }
+function runPaletteCommand(index) { const command = paletteVisible[index]; if (!command) return; closePalette(); command.run(); }
+$("paletteOpenBtn").addEventListener("click", openPalette);
+$("paletteInput").addEventListener("input", () => { paletteIndex = 0; renderPalette(); });
+$("paletteList").addEventListener("click", (event) => runPaletteCommand(Number(event.target.dataset.paletteIndex)));
+$("commandPalette").addEventListener("click", (event) => { if (event.target === $("commandPalette")) closePalette(); });
+document.addEventListener("keydown", (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") { event.preventDefault(); $("commandPalette").hidden ? openPalette() : closePalette(); return; }
+  if ($("commandPalette").hidden) return;
+  if (event.key === "Escape") closePalette();
+  if (event.key === "ArrowDown") { event.preventDefault(); paletteIndex = Math.min(paletteIndex + 1, paletteVisible.length - 1); renderPalette(); }
+  if (event.key === "ArrowUp") { event.preventDefault(); paletteIndex = Math.max(paletteIndex - 1, 0); renderPalette(); }
+  if (event.key === "Enter") { event.preventDefault(); runPaletteCommand(paletteIndex); }
+});
+
+renderModelPrices(); renderTokenEstimate(); renderApiCode(); renderInstallCommand();
+renderExhaustion(); renderStatusPages(); renderBudget();

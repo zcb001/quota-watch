@@ -299,3 +299,157 @@ export function summarizeUsage(records) {
   }
   return [...byModel.values()].sort((a, b) => b.cost - a.cost || b.totalTokens - a.totalTokens);
 }
+
+// ===== 手动功能（不计入定时迭代进度）=====
+export const MODEL_PRICES_KEY = "quota-watch:model-prices:v1";
+export const STATUS_PAGES_KEY = "quota-watch:status-pages:v1";
+export const BUDGET_KEY = "quota-watch:budget:v1";
+
+const nonNegative = (value) => Math.max(0, Number(value) || 0);
+
+// 1. 模型价格预设库
+export function normalizeModelPrice(entry = {}) {
+  return {
+    id: entry.id || crypto.randomUUID(),
+    model: String(entry.model || "未命名模型").trim(),
+    inputPricePerMillion: nonNegative(entry.inputPricePerMillion),
+    outputPricePerMillion: nonNegative(entry.outputPricePerMillion),
+    cachedPricePerMillion: nonNegative(entry.cachedPricePerMillion),
+    currency: String(entry.currency || "USD"),
+  };
+}
+export function searchModelPrices(entries, query = "") {
+  const q = query.trim().toLowerCase();
+  return q ? entries.filter((entry) => entry.model.toLowerCase().includes(q)) : [...entries];
+}
+
+// 2. Token 估算器（启发式估算：CJK 字符约 1 token/字，拉丁词约 1.3 token/词，其余字符约 4 字符/token）
+export function estimateTokens(text = "") {
+  const value = String(text);
+  const characters = [...value].length;
+  const cjk = (value.match(/[\u3400-\u9fff\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]/g) || []).length;
+  const words = (value.match(/[A-Za-z0-9]+(?:['_-][A-Za-z0-9]+)*/g) || []).length;
+  const rest = Math.max(0, characters - cjk - (value.match(/[A-Za-z0-9\s]/g) || []).length);
+  const tokens = Math.ceil(cjk + words * 1.3 + rest / 4);
+  return { tokens, characters, words, cjkCharacters: cjk };
+}
+
+// 3. API 请求代码生成器（Key 永远是占位符）
+export function generateApiCode({ baseUrl = "https://api.openai.com/v1", model = "gpt-4o-mini", prompt = "你好" } = {}) {
+  const base = String(baseUrl || "https://api.openai.com/v1").trim().replace(/\/+$/, "");
+  const body = { model: String(model || "gpt-4o-mini"), messages: [{ role: "user", content: String(prompt || "") }] };
+  const json = JSON.stringify(body, null, 2);
+  const shellJson = json.replaceAll("'", "'\\''");
+  return {
+    curl: `curl ${base}/chat/completions \\\n  -H "Content-Type: application/json" \\\n  -H "Authorization: Bearer $API_KEY" \\\n  -d '${shellJson}'`,
+    python: `import os\nfrom openai import OpenAI\n\nclient = OpenAI(base_url="${base}", api_key=os.environ["API_KEY"])\nresponse = client.chat.completions.create(\n    model=${JSON.stringify(body.model)},\n    messages=[{"role": "user", "content": ${JSON.stringify(body.messages[0].content)}}],\n)\nprint(response.choices[0].message.content)`,
+    javascript: `import OpenAI from "openai";\n\nconst client = new OpenAI({ baseURL: "${base}", apiKey: process.env.API_KEY });\nconst response = await client.chat.completions.create(${json});\nconsole.log(response.choices[0].message.content);`,
+  };
+}
+
+// 4. Skill 安装命令生成器
+export function generateSkillInstallCommand({ tool = "skills", source = "" } = {}) {
+  const value = String(source || "").trim();
+  if (!value) return "";
+  const github = value.match(/github\.com[/:]([^/\s]+)\/([^/\s#?]+)/i);
+  const repo = github ? `${github[1]}/${github[2].replace(/\.git$/, "")}` : value.replace(/^https?:\/\//, "");
+  switch (tool) {
+    case "git": return `git clone https://github.com/${repo}.git`;
+    case "npm": return `npm install -g ${value}`;
+    case "pip": return `pip install ${value}`;
+    case "uv": return `uv tool install ${value}`;
+    default: return `npx skills add ${repo}`;
+  }
+}
+
+// 5. 额度耗尽预测
+export function predictExhaustion({ remaining = 0, dailyUse = 0, now = new Date() } = {}) {
+  const left = nonNegative(remaining), daily = nonNegative(dailyUse);
+  if (daily <= 0) return { days: null, date: null, label: "每日消耗为 0，额度不会耗尽" };
+  const days = left / daily;
+  const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + Math.ceil(days));
+  const dateString = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  return { days, date: dateString, label: `预计可用 ${days.toFixed(1)} 天，约 ${dateString} 耗尽` };
+}
+
+// 6. AI 服务状态页收藏
+export function normalizeStatusPage(entry = {}) {
+  return {
+    id: entry.id || crypto.randomUUID(),
+    name: String(entry.name || "未命名服务").trim(),
+    url: String(entry.url || "").trim(),
+    notes: String(entry.notes || "").trim(),
+  };
+}
+export function searchStatusPages(entries, query = "") {
+  const q = query.trim().toLowerCase();
+  return q ? entries.filter((entry) => `${entry.name} ${entry.url} ${entry.notes}`.toLowerCase().includes(q)) : [...entries];
+}
+
+// 7. 预算告警阈值
+export function budgetStatus({ monthlyCost = 0, budget = 0, alertPercent = 80 } = {}) {
+  const cost = nonNegative(monthlyCost), limit = nonNegative(budget);
+  const threshold = Math.min(100, Math.max(0, Number(alertPercent) || 0));
+  if (limit <= 0) return { key: "none", percent: 0, label: "未设置月度预算" };
+  const percent = (cost / limit) * 100;
+  if (cost > limit) return { key: "over", percent, label: `已超预算 ${(cost - limit).toFixed(2)}（${percent.toFixed(0)}%）` };
+  if (percent >= threshold) return { key: "near", percent, label: `接近预算，已用 ${percent.toFixed(0)}%` };
+  return { key: "ok", percent, label: `预算正常，已用 ${percent.toFixed(0)}%` };
+}
+
+// 8. 全量备份与恢复
+export function buildBackup(data = {}) {
+  return {
+    app: "quota-watch", version: 2, exportedAt: new Date().toISOString(),
+    items: data.items || [], skills: data.skills || [], templates: data.templates || [],
+    usage: data.usage || [], modelPrices: data.modelPrices || [],
+    statusPages: data.statusPages || [], budget: data.budget || null,
+  };
+}
+export function parseBackup(text) {
+  const data = JSON.parse(text);
+  if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("备份文件格式不正确");
+  for (const key of ["items", "skills", "templates", "usage", "modelPrices", "statusPages"]) {
+    if (data[key] !== undefined && !Array.isArray(data[key])) throw new Error(`备份字段 ${key} 不是数组`);
+  }
+  return {
+    items: parseImport(JSON.stringify({ items: data.items || [] })),
+    skills: (data.skills || []).map(normalizeSkill),
+    templates: (data.templates || []).map(normalizeTemplate),
+    usage: (data.usage || []).map(normalizeUsage),
+    modelPrices: (data.modelPrices || []).map(normalizeModelPrice),
+    statusPages: (data.statusPages || []).map(normalizeStatusPage),
+    budget: data.budget && typeof data.budget === "object"
+      ? { budget: nonNegative(data.budget.budget), alertPercent: Math.min(100, nonNegative(data.budget.alertPercent || 80)) }
+      : null,
+  };
+}
+
+// 9. 命令面板动作过滤（UI 在 app.js）
+export function filterCommands(commands, query = "") {
+  const q = query.trim().toLowerCase();
+  return q ? commands.filter((command) => `${command.title} ${command.keywords || ""}`.toLowerCase().includes(q)) : [...commands];
+}
+
+// 10. Markdown 报告导出
+export function buildMarkdownReport({ items = [], skills = [], templates = [], usage = [], now = new Date() } = {}) {
+  const summary = summarize(items, now);
+  const usageSummary = summarizeUsage(usage);
+  const lines = [
+    "# QuotaWatch 报告", "",
+    `生成时间：${now.toISOString().slice(0, 10)}`, "",
+    "## 概览", "",
+    `- 服务：${summary.services} 个（14 天内到期 ${summary.expiringSoon}，已过期 ${summary.expired}）`,
+    `- 人民币月费合计：¥${summary.monthlyCost.toFixed(2)}`,
+    `- Skills 收藏：${skills.length} 个`,
+    `- Prompt / Skill 模板：${templates.length} 个`, "",
+    "## 服务", "",
+    ...(items.length ? items.map((item) => `- ${item.name}${item.plan ? `（${item.plan}）` : ""}：剩余 ${item.remainingCredits}/${item.totalCredits} ${item.unit}，到期 ${item.expiresAt || "—"}`) : ["- 暂无服务"]),
+    "", "## Skills", "",
+    ...(skills.length ? skills.map((skill) => `- ${skill.name}${skill.purpose ? `：${skill.purpose}` : ""}`) : ["- 暂无收藏"]),
+    "", "## 模型用量", "",
+    ...(usageSummary.length ? usageSummary.map((entry) => `- ${entry.model}：${entry.requests} 次请求，${entry.totalTokens} Token，成本 ${entry.cost.toFixed(4)} ${entry.currency}`) : ["- 暂无用量记录"]),
+    "",
+  ];
+  return lines.join("\n");
+}
