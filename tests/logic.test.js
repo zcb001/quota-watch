@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SERVICE_PRESETS, calculateModelCost, expiringItems, getPreset, normalizeSkill, normalizeTemplate, parseCsv, parseImport, parseTemplatesImport, presetFormValues, remainingPercent, addRenewalCycle, normalizeRenewalCycle, renewItem, renewalCycleLabel, searchSkills, searchTemplates, sortItems, statusFor, summarize, summarizeUsage, toCsv, validateItem } from "../logic.js";
+import { SERVICE_PRESETS, calculateModelCost, expiringItems, getPreset, normalizeSkill, normalizeTemplate, parseCsv, parseImport, parseTemplatesImport, presetFormValues, remainingPercent, addRenewalCycle, normalizeRenewalCycle, renewItem, renewalCycleLabel, searchSkills, searchTemplates, sortItems, statusFor, summarize, summarizeUsage, toCsv, validateItem, budgetStatus, buildBackup, buildMarkdownReport, estimateTokens, filterCommands, generateApiCode, generateSkillInstallCommand, normalizeModelPrice, normalizeStatusPage, parseBackup, predictExhaustion, searchModelPrices, searchStatusPages } from "../logic.js";
 
 const now = new Date("2026-12-14T12:00:00");
 const item = (overrides = {}) => ({ id:"1", name:"Qoder", totalCredits:1000, remainingCredits:250, monthlyCost:20, expiresAt:"2026-12-17", ...overrides });
@@ -137,4 +137,91 @@ test("renewal fields survive JSON and CSV round-trips and presets carry a cycle"
   assert.equal(csvParsed.lastRenewedAt, "2026-12-02");
   assert.equal(presetFormValues("chatgpt").renewalCycle, "monthly");
   assert.equal(presetFormValues("openrouter").renewalCycle, "none");
+});
+
+
+// 手动功能（不计入定时迭代进度）
+test("model price presets normalize and search", () => {
+  const entry = normalizeModelPrice({ model:"gpt-4o-mini", inputPricePerMillion:"0.15", outputPricePerMillion:0.6, cachedPricePerMillion:-1 });
+  assert.equal(entry.cachedPricePerMillion, 0);
+  assert.equal(searchModelPrices([entry], "4O").length, 1);
+  assert.equal(searchModelPrices([entry], "claude").length, 0);
+});
+
+test("token estimator counts CJK, words and characters", () => {
+  const result = estimateTokens("你好 world 你好");
+  assert.equal(result.cjkCharacters, 4);
+  assert.equal(result.words, 1);
+  assert.ok(result.tokens >= 5);
+  assert.equal(estimateTokens("").tokens, 0);
+});
+
+test("api code generator uses placeholder key only", () => {
+  const code = generateApiCode({ baseUrl:"https://example.com/v1/", model:"m1", prompt:"hi" });
+  assert.match(code.curl, /example\.com\/v1\/chat\/completions/);
+  assert.match(code.curl, /\$API_KEY/);
+  assert.match(code.python, /os\.environ\["API_KEY"\]/);
+  assert.match(code.javascript, /process\.env\.API_KEY/);
+});
+
+test("skill install command generator supports tools", () => {
+  assert.equal(generateSkillInstallCommand({ tool:"skills", source:"https://github.com/owner/repo.git" }), "npx skills add owner/repo");
+  assert.equal(generateSkillInstallCommand({ tool:"git", source:"owner/repo" }), "git clone https://github.com/owner/repo.git");
+  assert.equal(generateSkillInstallCommand({ tool:"pip", source:"some-pkg" }), "pip install some-pkg");
+  assert.equal(generateSkillInstallCommand({ tool:"npm", source:"" }), "");
+});
+
+test("exhaustion prediction computes days and date", () => {
+  const result = predictExhaustion({ remaining:100, dailyUse:30, now:new Date("2026-12-14T12:00:00") });
+  assert.ok(Math.abs(result.days - 100 / 30) < 1e-9);
+  assert.equal(result.date, "2026-12-18");
+  assert.equal(predictExhaustion({ remaining:100, dailyUse:0 }).days, null);
+});
+
+test("status pages normalize and search", () => {
+  const entry = normalizeStatusPage({ name:"OpenAI", url:"https://status.openai.com", notes:"API" });
+  assert.equal(searchStatusPages([entry], "openai").length, 1);
+  assert.equal(searchStatusPages([entry], "anthropic").length, 0);
+});
+
+test("budget status flags near and over budget", () => {
+  assert.equal(budgetStatus({ monthlyCost:50, budget:100, alertPercent:80 }).key, "ok");
+  assert.equal(budgetStatus({ monthlyCost:85, budget:100, alertPercent:80 }).key, "near");
+  assert.equal(budgetStatus({ monthlyCost:120, budget:100, alertPercent:80 }).key, "over");
+  assert.equal(budgetStatus({ monthlyCost:10, budget:0 }).key, "none");
+});
+
+test("full backup round-trips and validates shape", () => {
+  const backup = buildBackup({
+    items:[{ name:"Qoder", totalCredits:100, remainingCredits:50 }],
+    skills:[{ name:"s1" }], templates:[{ title:"t1", content:"c" }],
+    usage:[{ model:"m1", requests:1 }], modelPrices:[{ model:"m1" }],
+    statusPages:[{ name:"OpenAI", url:"https://status.openai.com" }],
+    budget:{ budget:200, alertPercent:90 },
+  });
+  const restored = parseBackup(JSON.stringify(backup));
+  assert.equal(restored.items[0].name, "Qoder");
+  assert.equal(restored.skills.length, 1);
+  assert.equal(restored.budget.budget, 200);
+  assert.throws(() => parseBackup(JSON.stringify({ items:"nope" })), /不是数组/);
+  assert.throws(() => parseBackup("[]"), /格式不正确/);
+});
+
+test("command filter matches title and keywords", () => {
+  const commands = [{ title:"导出 JSON", keywords:"export" }, { title:"预算", keywords:"budget" }];
+  assert.equal(filterCommands(commands, "export")[0].title, "导出 JSON");
+  assert.equal(filterCommands(commands, "").length, 2);
+});
+
+test("markdown report includes services skills and usage", () => {
+  const report = buildMarkdownReport({
+    items:[{ name:"Qoder", plan:"Pro", totalCredits:100, remainingCredits:50, unit:"credits", monthlyCost:10, currency:"CNY", expiresAt:"2027-01-01" }],
+    skills:[{ name:"s1", purpose:"测试" }], templates:[{ title:"t1" }],
+    usage:[{ model:"m1", requests:2, inputTokens:10, outputTokens:5, cost:0.1, currency:"USD" }],
+    now:new Date("2026-12-14T12:00:00"),
+  });
+  assert.match(report, /# QuotaWatch 报告/);
+  assert.match(report, /Qoder/);
+  assert.match(report, /Skills 收藏：1/);
+  assert.match(report, /m1：2 次请求/);
 });
