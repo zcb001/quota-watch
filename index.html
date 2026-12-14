@@ -53,6 +53,8 @@
         <label>月费<input id="monthlyCost" type="number" min="0" step="0.01" value="0" /></label>
         <label>币种<select id="currency"><option>CNY</option><option>USD</option><option>EUR</option><option>JPY</option></select></label>
         <label>到期日期<input id="expiresAt" type="date" /></label>
+        <label>续费周期<select id="renewalCycle"><option value="none">不续费 / 一次性</option><option value="weekly">每周</option><option value="monthly">每月</option><option value="quarterly">每季</option><option value="halfYearly">每半年</option><option value="yearly">每年</option></select></label>
+        <input type="hidden" id="lastRenewedAt" />
         <label>官网链接<input id="url" type="url" placeholder="https://…" /></label>
         <label class="wide">备注<input id="notes" placeholder="例如：额度只适用于 Bot 任务" /></label>
         <div class="form-actions wide">

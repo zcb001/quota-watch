@@ -3,11 +3,11 @@ export const STORAGE_KEY = "quota-watch:v1";
 // 一键填入表单的服务预设。价格与额度随套餐变化，故月费与额度留空（0），
 // 只预填名称、常见套餐名、单位、币种、官网与填写提示，避免给出过期数字。
 export const SERVICE_PRESETS = Object.freeze([
-  Object.freeze({ id: "qoder", name: "Qoder", plan: "Bot Credits", unit: "credits", currency: "CNY", url: "https://qoder.com", notes: "填写 Bot 额度与到期日，临期优先使用", hint: "适合记录 Qoder 的 Bot 额度包与到期日" }),
-  Object.freeze({ id: "openrouter", name: "OpenRouter", plan: "API Credits", unit: "USD", currency: "USD", url: "https://openrouter.ai", notes: "填写账户余额（USD），无到期日可留空", hint: "适合记录 OpenRouter 的 API 余额" }),
-  Object.freeze({ id: "manus", name: "Manus", plan: "Pro", unit: "credits", currency: "CNY", url: "https://manus.im", notes: "填写当月 credits 与续费日期", hint: "适合记录 Manus 订阅 credits 与续费日" }),
-  Object.freeze({ id: "cursor", name: "Cursor", plan: "Pro", unit: "requests", currency: "USD", url: "https://cursor.com", notes: "填写当月用量上限与续费日期", hint: "适合记录 Cursor 订阅用量与续费日" }),
-  Object.freeze({ id: "chatgpt", name: "ChatGPT", plan: "Plus", unit: "quota", currency: "USD", url: "https://chatgpt.com", notes: "填写套餐续费日期，额度按实际限制记录", hint: "适合记录 ChatGPT 订阅续费日" }),
+  Object.freeze({ id: "qoder", name: "Qoder", plan: "Bot Credits", unit: "credits", currency: "CNY", url: "https://qoder.com", renewalCycle: "monthly", notes: "填写 Bot 额度与到期日，临期优先使用", hint: "适合记录 Qoder 的 Bot 额度包与到期日" }),
+  Object.freeze({ id: "openrouter", name: "OpenRouter", plan: "API Credits", unit: "USD", currency: "USD", url: "https://openrouter.ai", renewalCycle: "none", notes: "填写账户余额（USD），无到期日可留空", hint: "适合记录 OpenRouter 的 API 余额" }),
+  Object.freeze({ id: "manus", name: "Manus", plan: "Pro", unit: "credits", currency: "CNY", url: "https://manus.im", renewalCycle: "monthly", notes: "填写当月 credits 与续费日期", hint: "适合记录 Manus 订阅 credits 与续费日" }),
+  Object.freeze({ id: "cursor", name: "Cursor", plan: "Pro", unit: "requests", currency: "USD", url: "https://cursor.com", renewalCycle: "monthly", notes: "填写当月用量上限与续费日期", hint: "适合记录 Cursor 订阅用量与续费日" }),
+  Object.freeze({ id: "chatgpt", name: "ChatGPT", plan: "Plus", unit: "quota", currency: "USD", url: "https://chatgpt.com", renewalCycle: "monthly", notes: "填写套餐续费日期，额度按实际限制记录", hint: "适合记录 ChatGPT 订阅续费日" }),
 ]);
 
 export function getPreset(id) {
@@ -22,7 +22,7 @@ export function presetFormValues(id) {
     name: preset.name, plan: preset.plan,
     totalCredits: 0, remainingCredits: 0,
     unit: preset.unit, monthlyCost: 0,
-    currency: preset.currency, expiresAt: "",
+    currency: preset.currency, expiresAt: "", renewalCycle: preset.renewalCycle || "none", lastRenewedAt: "",
     url: preset.url, notes: preset.notes,
   };
 }
@@ -33,6 +33,59 @@ export function daysUntil(dateString, now = new Date()) {
   if (Number.isNaN(target.getTime())) return null;
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   return Math.round((target - today) / 86400000);
+}
+
+// 续费周期：一键续期按周期顺延到期日，并把剩余额度重置为总额度。
+export const RENEWAL_CYCLES = Object.freeze([
+  Object.freeze({ id: "none", label: "不续费 / 一次性", months: 0, days: 0 }),
+  Object.freeze({ id: "weekly", label: "每周", months: 0, days: 7 }),
+  Object.freeze({ id: "monthly", label: "每月", months: 1, days: 0 }),
+  Object.freeze({ id: "quarterly", label: "每季", months: 3, days: 0 }),
+  Object.freeze({ id: "halfYearly", label: "每半年", months: 6, days: 0 }),
+  Object.freeze({ id: "yearly", label: "每年", months: 12, days: 0 }),
+]);
+
+export function normalizeRenewalCycle(value) {
+  return RENEWAL_CYCLES.some((cycle) => cycle.id === value) ? value : "none";
+}
+
+export function renewalCycleLabel(value) {
+  return RENEWAL_CYCLES.find((cycle) => cycle.id === normalizeRenewalCycle(value)).label;
+}
+
+function toDateString(date) {
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+// 按月顺延时钳制到目标月最后一天（如 1 月 31 日 + 1 个月 = 2 月 28 日）。
+export function addRenewalCycle(dateString, cycleId) {
+  const cycle = RENEWAL_CYCLES.find((entry) => entry.id === normalizeRenewalCycle(cycleId));
+  const base = new Date(`${dateString}T00:00:00`);
+  if (!cycle || cycle.id === "none" || Number.isNaN(base.getTime())) return null;
+  if (cycle.days) { base.setDate(base.getDate() + cycle.days); return toDateString(base); }
+  const day = base.getDate();
+  base.setDate(1);
+  base.setMonth(base.getMonth() + cycle.months);
+  const lastDay = new Date(base.getFullYear(), base.getMonth() + 1, 0).getDate();
+  base.setDate(Math.min(day, lastDay));
+  return toDateString(base);
+}
+
+// 一键续期：未过期时从原到期日顺延（不损失剩余天数），已过期/无到期日时从今天起算；
+// 剩余额度重置为总额度，记录续期日期。无续费周期时返回 null，不做任何改动。
+export function renewItem(item, now = new Date()) {
+  const cycle = normalizeRenewalCycle(item.renewalCycle);
+  if (cycle === "none") return null;
+  const today = toDateString(now);
+  const base = item.expiresAt && daysUntil(item.expiresAt, now) >= 0 ? item.expiresAt : today;
+  return {
+    ...item,
+    renewalCycle: cycle,
+    expiresAt: addRenewalCycle(base, cycle),
+    remainingCredits: Number(item.totalCredits) > 0 ? Number(item.totalCredits) : (Number(item.remainingCredits) || 0),
+    lastRenewedAt: today,
+  };
 }
 
 export function statusFor(item, now = new Date()) {
@@ -80,6 +133,7 @@ export function validateItem(item) {
     errors.push("剩余额度不能超过总额度");
   }
   if ((Number(item.monthlyCost) || 0) < 0) errors.push("月费不能为负数");
+  if (item.renewalCycle && !RENEWAL_CYCLES.some((cycle) => cycle.id === item.renewalCycle)) errors.push("续费周期不正确");
   return errors;
 }
 
@@ -97,6 +151,8 @@ export function parseImport(text) {
     monthlyCost: Number(item.monthlyCost) || 0,
     currency: String(item.currency || "CNY"),
     expiresAt: String(item.expiresAt || ""),
+    renewalCycle: normalizeRenewalCycle(item.renewalCycle),
+    lastRenewedAt: String(item.lastRenewedAt || ""),
     url: String(item.url || ""),
     notes: String(item.notes || ""),
   }));
@@ -109,7 +165,7 @@ export function expiringItems(items, withinDays = 14, now = new Date()) {
   });
 }
 
-const CSV_FIELDS = ["name", "plan", "totalCredits", "remainingCredits", "unit", "monthlyCost", "currency", "expiresAt", "url", "notes"];
+const CSV_FIELDS = ["name", "plan", "totalCredits", "remainingCredits", "unit", "monthlyCost", "currency", "expiresAt", "renewalCycle", "lastRenewedAt", "url", "notes"];
 
 function csvCell(value) {
   const text = String(value ?? "");
@@ -143,7 +199,7 @@ export function parseCsv(text) {
       id: crypto.randomUUID(), name: raw.name || "未命名服务", plan: raw.plan || "",
       totalCredits: Number(raw.totalCredits) || 0, remainingCredits: Number(raw.remainingCredits) || 0,
       unit: raw.unit || "credits", monthlyCost: Number(raw.monthlyCost) || 0,
-      currency: raw.currency || "CNY", expiresAt: raw.expiresAt || "", url: raw.url || "", notes: raw.notes || "",
+      currency: raw.currency || "CNY", expiresAt: raw.expiresAt || "", renewalCycle: normalizeRenewalCycle(raw.renewalCycle), lastRenewedAt: raw.lastRenewedAt || "", url: raw.url || "", notes: raw.notes || "",
     };
   });
 }

@@ -1,4 +1,4 @@
-import { SERVICE_PRESETS, SKILLS_KEY, STORAGE_KEY, TEMPLATES_KEY, USAGE_KEY, calculateModelCost, expiringItems, getPreset, normalizeSkill, normalizeTemplate, normalizeUsage, parseCsv, parseImport, parseTemplatesImport, presetFormValues, remainingPercent, searchSkills, searchTemplates, sortItems, statusFor, summarize, summarizeUsage, toCsv, validateItem } from "./logic.js";
+import { SERVICE_PRESETS, SKILLS_KEY, STORAGE_KEY, TEMPLATES_KEY, USAGE_KEY, calculateModelCost, expiringItems, getPreset, normalizeSkill, normalizeTemplate, normalizeUsage, parseCsv, parseImport, parseTemplatesImport, presetFormValues, remainingPercent, renewItem, renewalCycleLabel, searchSkills, searchTemplates, sortItems, statusFor, summarize, summarizeUsage, toCsv, validateItem } from "./logic.js";
 
 const $ = (id) => document.getElementById(id);
 let items = load();
@@ -35,9 +35,9 @@ function render() {
       <div class="card-head"><div><h3>${escapeHtml(item.name)}</h3><div class="plan">${escapeHtml(item.plan || "未填写套餐")}</div></div><span class="badge ${status.key}">${status.label}</span></div>
       <div class="progress"><i style="width:${percent}%"></i></div>
       <div>${Number(item.remainingCredits || 0).toLocaleString()} / ${Number(item.totalCredits || 0).toLocaleString()} ${escapeHtml(item.unit)}（${percent.toFixed(0)}%）</div>
-      <div class="meta"><div><span>到期日期</span>${escapeHtml(item.expiresAt || "—")}</div><div><span>月费</span>${money(item.monthlyCost, item.currency)}</div></div>
+      <div class="meta"><div><span>到期日期</span>${escapeHtml(item.expiresAt || "—")}</div><div><span>月费</span>${money(item.monthlyCost, item.currency)}</div><div><span>续费周期</span>${renewalCycleLabel(item.renewalCycle)}${item.lastRenewedAt ? `（上次续期 ${escapeHtml(item.lastRenewedAt)}）` : ""}</div></div>
       ${item.notes ? `<p class="notes">${escapeHtml(item.notes)}</p>` : ""}
-      <div class="card-actions"><button data-edit="${item.id}">编辑</button><button data-delete="${item.id}">删除</button>${item.url ? `<a href="${escapeHtml(item.url)}" target="_blank" rel="noreferrer">官网</a>` : ""}</div>
+      <div class="card-actions">${item.renewalCycle && item.renewalCycle !== "none" ? `<button data-renew="${item.id}">一键续期</button>` : ""}<button data-edit="${item.id}">编辑</button><button data-delete="${item.id}">删除</button>${item.url ? `<a href="${escapeHtml(item.url)}" target="_blank" rel="noreferrer">官网</a>` : ""}</div>
     </article>`;
   }).join("") : `<div class="empty">还没有符合条件的服务。添加第一条，或点击“填入示例”看看效果。</div>`;
 }
@@ -51,6 +51,7 @@ function readForm() {
     unit: $("unit").value.trim() || "credits",
     monthlyCost: Number($("monthlyCost").value) || 0,
     currency: $("currency").value, expiresAt: $("expiresAt").value,
+    renewalCycle: $("renewalCycle").value, lastRenewedAt: $("lastRenewedAt").value,
     url: $("url").value.trim(), notes: $("notes").value.trim(),
   };
 }
@@ -62,17 +63,25 @@ $("itemForm").addEventListener("submit", (event) => {
   if (errors.length) { $("message").textContent = errors.join("；"); return; }
   const index = items.findIndex((entry) => entry.id === item.id);
   if (index >= 0) items[index] = item; else items.push(item);
-  save(); event.target.reset(); $("unit").value = "credits"; $("id").value = ""; $("formTitle").textContent = "添加服务"; $("message").textContent = ""; $("presetHint").textContent = ""; render();
+  save(); event.target.reset(); $("unit").value = "credits"; $("renewalCycle").value = "none"; $("lastRenewedAt").value = ""; $("id").value = ""; $("formTitle").textContent = "添加服务"; $("message").textContent = ""; $("presetHint").textContent = ""; render();
 });
-$("resetBtn").addEventListener("click", () => { $("itemForm").reset(); $("unit").value = "credits"; $("id").value = ""; $("formTitle").textContent = "添加服务"; $("presetHint").textContent = ""; });
+$("resetBtn").addEventListener("click", () => { $("itemForm").reset(); $("unit").value = "credits"; $("renewalCycle").value = "none"; $("lastRenewedAt").value = ""; $("id").value = ""; $("formTitle").textContent = "添加服务"; $("presetHint").textContent = ""; });
 $("search").addEventListener("input", render);
 $("filter").addEventListener("change", render);
 $("cards").addEventListener("click", (event) => {
+  const renewId = event.target.dataset.renew;
+  if (renewId) {
+    const index = items.findIndex((entry) => entry.id === renewId);
+    const renewed = index >= 0 ? renewItem(items[index]) : null;
+    if (renewed && confirm(`将「${items[index].name}」按${renewalCycleLabel(renewed.renewalCycle)}续期到 ${renewed.expiresAt}，并把剩余额度重置为总额度？`)) {
+      items[index] = renewed; save(); render();
+    }
+  }
   const editId = event.target.dataset.edit;
   const deleteId = event.target.dataset.delete;
   if (editId) {
     const item = items.find((entry) => entry.id === editId);
-    for (const key of ["id","name","plan","totalCredits","remainingCredits","unit","monthlyCost","currency","expiresAt","url","notes"]) $(key).value = item[key] ?? "";
+    for (const key of ["id","name","plan","totalCredits","remainingCredits","unit","monthlyCost","currency","expiresAt","renewalCycle","lastRenewedAt","url","notes"]) $(key).value = item[key] ?? "";
     $("formTitle").textContent = `编辑 ${item.name}`; window.scrollTo({ top: 0, behavior: "smooth" });
   }
   if (deleteId && confirm("确定删除这条记录吗？")) { items = items.filter((entry) => entry.id !== deleteId); save(); render(); }
@@ -93,9 +102,9 @@ $("presetList").addEventListener("click", (event) => {
 $("sampleBtn").addEventListener("click", () => {
   const inDays = (days) => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
   items = [
-    { id: crypto.randomUUID(), name:"Qoder", plan:"Bot Credits", totalCredits:1000, remainingCredits:760, unit:"credits", monthlyCost:0, currency:"CNY", expiresAt:inDays(3), url:"https://qoder.com", notes:"示例数据：请改成你的真实额度" },
-    { id: crypto.randomUUID(), name:"OpenRouter", plan:"API Credits", totalCredits:50, remainingCredits:31.5, unit:"USD", monthlyCost:0, currency:"CNY", expiresAt:"", url:"https://openrouter.ai", notes:"示例数据" },
-    { id: crypto.randomUUID(), name:"Manus", plan:"Pro", totalCredits:4000, remainingCredits:1250, unit:"credits", monthlyCost:140, currency:"CNY", expiresAt:inDays(12), url:"https://manus.im", notes:"示例数据" },
+    { id: crypto.randomUUID(), name:"Qoder", plan:"Bot Credits", totalCredits:1000, remainingCredits:760, unit:"credits", monthlyCost:0, currency:"CNY", expiresAt:inDays(3), renewalCycle:"monthly", lastRenewedAt:"", url:"https://qoder.com", notes:"示例数据：请改成你的真实额度" },
+    { id: crypto.randomUUID(), name:"OpenRouter", plan:"API Credits", totalCredits:50, remainingCredits:31.5, unit:"USD", monthlyCost:0, currency:"CNY", expiresAt:"", renewalCycle:"none", lastRenewedAt:"", url:"https://openrouter.ai", notes:"示例数据" },
+    { id: crypto.randomUUID(), name:"Manus", plan:"Pro", totalCredits:4000, remainingCredits:1250, unit:"credits", monthlyCost:140, currency:"CNY", expiresAt:inDays(12), renewalCycle:"monthly", lastRenewedAt:"", url:"https://manus.im", notes:"示例数据" },
   ];
   save(); render();
 });
