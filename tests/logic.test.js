@@ -1,0 +1,40 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { parseImport, remainingPercent, sortItems, statusFor, summarize, validateItem } from "../logic.js";
+
+const now = new Date("2026-12-14T12:00:00");
+const item = (overrides = {}) => ({ id:"1", name:"Qoder", totalCredits:1000, remainingCredits:250, monthlyCost:20, expiresAt:"2026-12-17", ...overrides });
+
+test("statusFor marks items expiring within three days as urgent", () => {
+  assert.equal(statusFor(item(), now).key, "urgent");
+  assert.equal(statusFor(item({ expiresAt:"2026-12-13" }), now).key, "expired");
+  assert.equal(statusFor(item({ expiresAt:"" }), now).key, "none");
+});
+
+test("remainingPercent clamps values", () => {
+  assert.equal(remainingPercent(item()), 25);
+  assert.equal(remainingPercent(item({ remainingCredits:2000 })), 100);
+  assert.equal(remainingPercent(item({ totalCredits:0 })), 0);
+});
+
+test("summarize excludes expired services from active cost", () => {
+  const summary = summarize([item(), item({ id:"2", expiresAt:"2026-12-01", monthlyCost:99 })], now);
+  assert.deepEqual(summary, { services:2, expiringSoon:1, expired:1, monthlyCost:20, remainingCredits:250 });
+});
+
+test("sortItems puts expired and urgent items first", () => {
+  const sorted = sortItems([item({ id:"ok", expiresAt:"2027-02-01" }), item({ id:"urgent" }), item({ id:"expired", expiresAt:"2026-12-01" })], now);
+  assert.deepEqual(sorted.map((entry) => entry.id), ["expired", "urgent", "ok"]);
+});
+
+test("validateItem catches impossible credit values", () => {
+  assert.ok(validateItem(item({ remainingCredits:1001 })).length > 0);
+  assert.equal(validateItem(item()).length, 0);
+});
+
+test("parseImport normalizes exported data", () => {
+  const [parsed] = parseImport(JSON.stringify({ items:[{ name:"OpenRouter", totalCredits:"50", remainingCredits:"12" }] }));
+  assert.equal(parsed.name, "OpenRouter");
+  assert.equal(parsed.totalCredits, 50);
+  assert.ok(parsed.id);
+});
