@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SERVICE_PRESETS, expiringItems, getPreset, parseCsv, parseImport, presetFormValues, remainingPercent, sortItems, statusFor, summarize, toCsv, validateItem } from "../logic.js";
+import { SERVICE_PRESETS, calculateModelCost, expiringItems, getPreset, normalizeSkill, normalizeTemplate, parseCsv, parseImport, parseTemplatesImport, presetFormValues, remainingPercent, searchSkills, searchTemplates, sortItems, statusFor, summarize, summarizeUsage, toCsv, validateItem } from "../logic.js";
 
 const now = new Date("2026-12-14T12:00:00");
 const item = (overrides = {}) => ({ id:"1", name:"Qoder", totalCredits:1000, remainingCredits:250, monthlyCost:20, expiresAt:"2026-12-17", ...overrides });
@@ -71,4 +71,38 @@ test("presetFormValues leaves credits and cost for the user and isolates mutatio
   assert.equal(getPreset("openrouter").name, "OpenRouter");
   assert.equal(presetFormValues("unknown"), null);
   assert.equal(getPreset("unknown"), null);
+});
+
+
+test("skills normalize tags and search by purpose or tag", () => {
+  const skill = normalizeSkill({ name:"photo-retouch-pro", purpose:"人像精修", tags:"图片, 美颜，图片", installCommand:"npx skills add robyboy888/photo-retouch-pro" });
+  assert.deepEqual(skill.tags, ["图片", "美颜"]);
+  assert.equal(searchSkills([skill], "精修").length, 1);
+  assert.equal(searchSkills([skill], "不存在").length, 0);
+});
+
+test("model cost calculator includes cached tokens and monthly projection", () => {
+  const result = calculateModelCost({ inputTokens:10000, outputTokens:2000, cachedTokens:5000,
+    inputPricePerMillion:2, outputPricePerMillion:8, cachedPricePerMillion:0.5, requestsPerDay:100, daysPerMonth:30 });
+  assert.equal(result.perRequest, 0.0385);
+  assert.equal(result.monthly, 115.5);
+  assert.equal(result.totalTokens, 17000);
+});
+
+test("templates search and import round-trip", () => {
+  const template = normalizeTemplate({ title:"代码审查", category:"Skill", tags:["编程"], content:"请审查这段代码" });
+  assert.equal(searchTemplates([template], "审查").length, 1);
+  assert.equal(parseTemplatesImport(JSON.stringify({ templates:[template] }))[0].title, "代码审查");
+});
+
+test("usage summary groups requests tokens and cost by model", () => {
+  const summary = summarizeUsage([
+    { model:"model-a", requests:2, inputTokens:100, outputTokens:50, cachedTokens:10, cost:0.2, currency:"USD" },
+    { model:"model-a", requests:3, inputTokens:200, outputTokens:100, cachedTokens:0, cost:0.3, currency:"USD" },
+    { model:"model-b", requests:1, inputTokens:10, outputTokens:5, cost:0.1, currency:"USD" },
+  ]);
+  assert.equal(summary[0].model, "model-a");
+  assert.equal(summary[0].requests, 5);
+  assert.equal(summary[0].totalTokens, 460);
+  assert.equal(summary[0].cost, 0.5);
 });
