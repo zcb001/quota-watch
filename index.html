@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>QuotaWatch · AI 额度到期管家</title>
+  <meta name="description" content="本地优先的 AI 订阅与额度到期管理工具，不上传账号和用量数据。" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="hero">
+    <div>
+      <p class="eyebrow">LOCAL-FIRST · OPEN SOURCE</p>
+      <h1>QuotaWatch</h1>
+      <p>把 Qoder、OpenRouter、Manus 等 AI 工具的额度、月费和到期日放在一处，别让付费额度悄悄过期。</p>
+    </div>
+    <div class="hero-actions">
+      <button id="exportBtn" class="secondary">导出 JSON</button>
+      <label class="secondary file-label">导入 JSON<input id="importInput" type="file" accept="application/json" hidden /></label>
+    </div>
+  </header>
+
+  <main>
+    <section class="stats" aria-label="统计">
+      <article><span>服务</span><strong id="statServices">0</strong></article>
+      <article><span>14 天内到期</span><strong id="statSoon">0</strong></article>
+      <article><span>已过期</span><strong id="statExpired">0</strong></article>
+      <article><span>月费合计</span><strong id="statCost">¥0</strong></article>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2 id="formTitle">添加服务</h2>
+        <button id="sampleBtn" class="ghost">填入示例</button>
+      </div>
+      <form id="itemForm">
+        <input type="hidden" id="id" />
+        <label>服务名称*<input id="name" required placeholder="例如 Qoder" /></label>
+        <label>套餐<input id="plan" placeholder="例如 Pro" /></label>
+        <label>总额度<input id="totalCredits" type="number" min="0" step="any" value="0" /></label>
+        <label>剩余额度<input id="remainingCredits" type="number" min="0" step="any" value="0" /></label>
+        <label>单位<input id="unit" value="credits" /></label>
+        <label>月费（元）<input id="monthlyCost" type="number" min="0" step="0.01" value="0" /></label>
+        <label>到期日期<input id="expiresAt" type="date" /></label>
+        <label>官网链接<input id="url" type="url" placeholder="https://…" /></label>
+        <label class="wide">备注<input id="notes" placeholder="例如：额度只适用于 Bot 任务" /></label>
+        <div class="form-actions wide">
+          <button type="submit" class="primary">保存</button>
+          <button type="button" id="resetBtn" class="secondary">清空</button>
+          <span id="message" role="status"></span>
+        </div>
+      </form>
+    </section>
+
+    <section class="toolbar">
+      <input id="search" type="search" placeholder="搜索服务或套餐…" />
+      <select id="filter">
+        <option value="all">全部状态</option>
+        <option value="urgent">3 天内到期</option>
+        <option value="soon">14 天内到期</option>
+        <option value="expired">已过期</option>
+        <option value="ok">正常</option>
+      </select>
+    </section>
+
+    <section id="cards" class="cards" aria-live="polite"></section>
+    <p class="privacy">数据只保存在当前浏览器 localStorage 中，不会上传。换设备前请先导出 JSON。</p>
+  </main>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

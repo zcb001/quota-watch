@@ -1,0 +1,74 @@
+# QuotaWatch · AI 额度到期管家
+
+QuotaWatch 是一个本地优先的开源小工具，用来管理 AI 编程工具和 API 服务的订阅、剩余额度与到期日期。
+
+很多人同时使用 Qoder、OpenRouter、Manus、Cursor、ChatGPT 等服务，额度分散在不同后台，过期了才发现。QuotaWatch 把它们放到一个页面里，并按紧急程度排序。
+
+## 功能
+
+- 记录服务、套餐、总额度、剩余额度、月费和到期日
+- 自动标记已过期、3 天内到期和 14 天内到期
+- 显示剩余额度进度、月费合计和服务数量
+- 按名称搜索、按状态筛选
+- JSON 导入与导出，方便备份和换设备
+- 数据只保存在浏览器 `localStorage`，不上传账号、API Key 或用量
+- 无框架、无构建步骤，克隆后即可运行
+
+## 快速开始
+
+```bash
+git clone https://github.com/zcb001/quota-watch.git
+cd quota-watch
+npm start
+```
+
+然后打开 <http://localhost:4173>。
+
+也可以把整个目录部署到 GitHub Pages、Cloudflare Pages 或任意静态网站托管服务。
+
+## 测试
+
+需要 Node.js 20 或更高版本：
+
+```bash
+npm test
+```
+
+## 数据格式
+
+导出文件是普通 JSON，可以用文本编辑器查看和修改：
+
+```json
+{
+  "version": 1,
+  "items": [
+    {
+      "name": "Qoder",
+      "plan": "Bot Credits",
+      "totalCredits": 1000,
+      "remainingCredits": 760,
+      "unit": "credits",
+      "monthlyCost": 0,
+      "expiresAt": "2026-12-17",
+      "url": "https://qoder.com",
+      "notes": "额度到期前优先使用"
+    }
+  ]
+}
+```
+
+## 路线图
+
+- [ ] 浏览器通知与到期提醒
+- [ ] 多币种月费换算
+- [ ] CSV 导入
+- [ ] PWA 离线安装
+- [ ] 可选的 OpenRouter 余额查询（用户自行填写并仅在本机保存 API Key）
+
+## 参与贡献
+
+欢迎提交 Issue 和 Pull Request。请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+## 许可证
+
+[MIT](LICENSE)

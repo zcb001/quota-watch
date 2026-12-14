@@ -1,0 +1,1 @@
+{"description":"Local-first tracker for AI subscriptions, credits, and expiry dates.","license":"MIT","name":"quota-watch","private":true,"scripts":{"start":"python3 -m http.server 4173","test":"node --test"},"type":"module","version":"0.1.0"}
