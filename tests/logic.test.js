@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseImport, remainingPercent, sortItems, statusFor, summarize, validateItem } from "../logic.js";
+import { expiringItems, parseCsv, parseImport, remainingPercent, sortItems, statusFor, summarize, toCsv, validateItem } from "../logic.js";
 
 const now = new Date("2026-12-14T12:00:00");
 const item = (overrides = {}) => ({ id:"1", name:"Qoder", totalCredits:1000, remainingCredits:250, monthlyCost:20, expiresAt:"2026-12-17", ...overrides });
@@ -37,4 +37,17 @@ test("parseImport normalizes exported data", () => {
   assert.equal(parsed.name, "OpenRouter");
   assert.equal(parsed.totalCredits, 50);
   assert.ok(parsed.id);
+});
+
+test("CSV export and import round-trip quoted text", () => {
+  const csv = toCsv([item({ plan:"Pro, Team", notes:'say "hi"', currency:"USD" })]);
+  const [parsed] = parseCsv(csv);
+  assert.equal(parsed.plan, "Pro, Team");
+  assert.equal(parsed.notes, 'say "hi"');
+  assert.equal(parsed.currency, "USD");
+});
+
+test("expiringItems returns only upcoming items within the window", () => {
+  const result = expiringItems([item(), item({ id:"later", expiresAt:"2027-02-01" }), item({ id:"old", expiresAt:"2026-12-01" })], 14, now);
+  assert.deepEqual(result.map((entry) => entry.id), ["1"]);
 });
