@@ -6,6 +6,9 @@
   <title>QuotaWatch · AI 额度到期管家</title>
   <meta name="description" content="本地优先的 AI 订阅与额度到期管理工具，不上传账号和用量数据。" />
   <link rel="stylesheet" href="styles.css" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <meta name="theme-color" content="#6d5df6" />
 </head>
 <body>
   <header class="hero">
@@ -15,8 +18,10 @@
       <p>把 Qoder、OpenRouter、Manus 等 AI 工具的额度、月费和到期日放在一处，别让付费额度悄悄过期。</p>
     </div>
     <div class="hero-actions">
+      <button id="notifyBtn" class="secondary">开启到期通知</button>
       <button id="exportBtn" class="secondary">导出 JSON</button>
-      <label class="secondary file-label">导入 JSON<input id="importInput" type="file" accept="application/json" hidden /></label>
+      <button id="exportCsvBtn" class="secondary">导出 CSV</button>
+      <label class="secondary file-label">导入 JSON/CSV<input id="importInput" type="file" accept="application/json,text/csv,.csv" hidden /></label>
     </div>
   </header>
 
@@ -25,7 +30,7 @@
       <article><span>服务</span><strong id="statServices">0</strong></article>
       <article><span>14 天内到期</span><strong id="statSoon">0</strong></article>
       <article><span>已过期</span><strong id="statExpired">0</strong></article>
-      <article><span>月费合计</span><strong id="statCost">¥0</strong></article>
+      <article><span>人民币月费合计</span><strong id="statCost">¥0</strong></article>
     </section>
 
     <section class="panel">
@@ -40,7 +45,8 @@
         <label>总额度<input id="totalCredits" type="number" min="0" step="any" value="0" /></label>
         <label>剩余额度<input id="remainingCredits" type="number" min="0" step="any" value="0" /></label>
         <label>单位<input id="unit" value="credits" /></label>
-        <label>月费（元）<input id="monthlyCost" type="number" min="0" step="0.01" value="0" /></label>
+        <label>月费<input id="monthlyCost" type="number" min="0" step="0.01" value="0" /></label>
+        <label>币种<select id="currency"><option>CNY</option><option>USD</option><option>EUR</option><option>JPY</option></select></label>
         <label>到期日期<input id="expiresAt" type="date" /></label>
         <label>官网链接<input id="url" type="url" placeholder="https://…" /></label>
         <label class="wide">备注<input id="notes" placeholder="例如：额度只适用于 Bot 任务" /></label>

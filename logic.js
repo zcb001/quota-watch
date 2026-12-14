@@ -30,7 +30,7 @@ export function summarize(items, now = new Date()) {
     services: items.length,
     expiringSoon: items.filter((item) => ["urgent", "soon"].includes(statusFor(item, now).key)).length,
     expired: items.length - active.length,
-    monthlyCost: active.reduce((sum, item) => sum + (Number(item.monthlyCost) || 0), 0),
+    monthlyCost: active.filter((item) => !item.currency || item.currency === "CNY").reduce((sum, item) => sum + (Number(item.monthlyCost) || 0), 0),
     remainingCredits: active.reduce((sum, item) => sum + (Number(item.remainingCredits) || 0), 0),
   };
 }
@@ -73,4 +73,50 @@ export function parseImport(text) {
     url: String(item.url || ""),
     notes: String(item.notes || ""),
   }));
+}
+
+export function expiringItems(items, withinDays = 14, now = new Date()) {
+  return sortItems(items, now).filter((item) => {
+    const days = daysUntil(item.expiresAt, now);
+    return days !== null && days >= 0 && days <= withinDays;
+  });
+}
+
+const CSV_FIELDS = ["name", "plan", "totalCredits", "remainingCredits", "unit", "monthlyCost", "currency", "expiresAt", "url", "notes"];
+
+function csvCell(value) {
+  const text = String(value ?? "");
+  return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+}
+
+export function toCsv(items) {
+  return [CSV_FIELDS.join(","), ...items.map((item) => CSV_FIELDS.map((field) => csvCell(item[field])).join(","))].join("\n");
+}
+
+export function parseCsv(text) {
+  const rows = [];
+  let row = [], cell = "", quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (quoted) {
+      if (char === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+      else if (char === '"') quoted = false;
+      else cell += char;
+    } else if (char === '"') quoted = true;
+    else if (char === ",") { row.push(cell); cell = ""; }
+    else if (char === "\n") { row.push(cell); rows.push(row); row = []; cell = ""; }
+    else if (char !== "\r") cell += char;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  const [headers, ...data] = rows.filter((entry) => entry.some((value) => value.trim()));
+  if (!headers?.includes("name")) throw new Error("CSV 缺少 name 列");
+  return data.map((values) => {
+    const raw = Object.fromEntries(headers.map((header, index) => [header.trim(), values[index] ?? ""]));
+    return {
+      id: crypto.randomUUID(), name: raw.name || "未命名服务", plan: raw.plan || "",
+      totalCredits: Number(raw.totalCredits) || 0, remainingCredits: Number(raw.remainingCredits) || 0,
+      unit: raw.unit || "credits", monthlyCost: Number(raw.monthlyCost) || 0,
+      currency: raw.currency || "CNY", expiresAt: raw.expiresAt || "", url: raw.url || "", notes: raw.notes || "",
+    };
+  });
 }

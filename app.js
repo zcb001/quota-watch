@@ -1,4 +1,4 @@
-import { STORAGE_KEY, parseImport, remainingPercent, sortItems, statusFor, summarize, validateItem } from "./logic.js";
+import { STORAGE_KEY, expiringItems, parseCsv, parseImport, remainingPercent, sortItems, statusFor, summarize, toCsv, validateItem } from "./logic.js";
 
 const $ = (id) => document.getElementById(id);
 let items = load();
@@ -11,7 +11,7 @@ function save() { localStorage.setItem(STORAGE_KEY, JSON.stringify(items)); }
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>'"]/g, (char) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", "'":"&#39;", '"':"&quot;" }[char]));
 }
-function money(value) { return `¥${Number(value || 0).toLocaleString("zh-CN", { maximumFractionDigits: 2 })}`; }
+function money(value, currency = "CNY") { try { return new Intl.NumberFormat("zh-CN", { style:"currency", currency }).format(Number(value || 0)); } catch { return `${currency} ${Number(value || 0)}`; } }
 
 function render() {
   const summary = summarize(items);
@@ -35,7 +35,7 @@ function render() {
       <div class="card-head"><div><h3>${escapeHtml(item.name)}</h3><div class="plan">${escapeHtml(item.plan || "未填写套餐")}</div></div><span class="badge ${status.key}">${status.label}</span></div>
       <div class="progress"><i style="width:${percent}%"></i></div>
       <div>${Number(item.remainingCredits || 0).toLocaleString()} / ${Number(item.totalCredits || 0).toLocaleString()} ${escapeHtml(item.unit)}（${percent.toFixed(0)}%）</div>
-      <div class="meta"><div><span>到期日期</span>${escapeHtml(item.expiresAt || "—")}</div><div><span>月费</span>${money(item.monthlyCost)}</div></div>
+      <div class="meta"><div><span>到期日期</span>${escapeHtml(item.expiresAt || "—")}</div><div><span>月费</span>${money(item.monthlyCost, item.currency)}</div></div>
       ${item.notes ? `<p class="notes">${escapeHtml(item.notes)}</p>` : ""}
       <div class="card-actions"><button data-edit="${item.id}">编辑</button><button data-delete="${item.id}">删除</button>${item.url ? `<a href="${escapeHtml(item.url)}" target="_blank" rel="noreferrer">官网</a>` : ""}</div>
     </article>`;
@@ -50,7 +50,7 @@ function readForm() {
     remainingCredits: Number($("remainingCredits").value) || 0,
     unit: $("unit").value.trim() || "credits",
     monthlyCost: Number($("monthlyCost").value) || 0,
-    currency: "CNY", expiresAt: $("expiresAt").value,
+    currency: $("currency").value, expiresAt: $("expiresAt").value,
     url: $("url").value.trim(), notes: $("notes").value.trim(),
   };
 }
@@ -72,7 +72,7 @@ $("cards").addEventListener("click", (event) => {
   const deleteId = event.target.dataset.delete;
   if (editId) {
     const item = items.find((entry) => entry.id === editId);
-    for (const key of ["id","name","plan","totalCredits","remainingCredits","unit","monthlyCost","expiresAt","url","notes"]) $(key).value = item[key] ?? "";
+    for (const key of ["id","name","plan","totalCredits","remainingCredits","unit","monthlyCost","currency","expiresAt","url","notes"]) $(key).value = item[key] ?? "";
     $("formTitle").textContent = `编辑 ${item.name}`; window.scrollTo({ top: 0, behavior: "smooth" });
   }
   if (deleteId && confirm("确定删除这条记录吗？")) { items = items.filter((entry) => entry.id !== deleteId); save(); render(); }
@@ -93,7 +93,21 @@ $("exportBtn").addEventListener("click", () => {
 });
 $("importInput").addEventListener("change", async (event) => {
   const file = event.target.files[0]; if (!file) return;
-  try { items = parseImport(await file.text()); save(); render(); }
+  try { const text = await file.text(); items = file.name.toLowerCase().endsWith(".csv") ? parseCsv(text) : parseImport(text); save(); render(); }
   catch (error) { alert(`导入失败：${error.message}`); }
 });
 render();
+
+$("exportCsvBtn").addEventListener("click", () => {
+  const blob = new Blob(["\ufeff" + toCsv(items)], { type:"text/csv;charset=utf-8" });
+  const link = Object.assign(document.createElement("a"), { href:URL.createObjectURL(blob), download:"quota-watch.csv" });
+  link.click(); URL.revokeObjectURL(link.href);
+});
+$("notifyBtn").addEventListener("click", async () => {
+  if (!("Notification" in window)) { alert("当前浏览器不支持通知"); return; }
+  const permission = await Notification.requestPermission();
+  if (permission !== "granted") { alert("通知权限未开启"); return; }
+  const due = expiringItems(items, 14);
+  new Notification("QuotaWatch 到期提醒", { body: due.length ? due.map((item) => `${item.name}：${statusFor(item).label}`).join("\n") : "未来 14 天没有服务到期", icon:"icon.svg" });
+});
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
