@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SERVICE_PRESETS, calculateModelCost, expiringItems, getPreset, normalizeSkill, normalizeTemplate, parseCsv, parseImport, parseTemplatesImport, presetFormValues, remainingPercent, searchSkills, searchTemplates, sortItems, statusFor, summarize, summarizeUsage, toCsv, validateItem } from "../logic.js";
+import { SERVICE_PRESETS, calculateModelCost, expiringItems, getPreset, normalizeSkill, normalizeTemplate, parseCsv, parseImport, parseTemplatesImport, presetFormValues, remainingPercent, addRenewalCycle, normalizeRenewalCycle, renewItem, renewalCycleLabel, searchSkills, searchTemplates, sortItems, statusFor, summarize, summarizeUsage, toCsv, validateItem } from "../logic.js";
 
 const now = new Date("2026-12-14T12:00:00");
 const item = (overrides = {}) => ({ id:"1", name:"Qoder", totalCredits:1000, remainingCredits:250, monthlyCost:20, expiresAt:"2026-12-17", ...overrides });
@@ -105,4 +105,36 @@ test("usage summary groups requests tokens and cost by model", () => {
   assert.equal(summary[0].requests, 5);
   assert.equal(summary[0].totalTokens, 460);
   assert.equal(summary[0].cost, 0.5);
+});
+
+test("renewal cycles add months with month-end clamping and weeks by days", () => {
+  assert.equal(addRenewalCycle("2026-01-31", "monthly"), "2026-02-28");
+  assert.equal(addRenewalCycle("2026-12-17", "quarterly"), "2027-03-17");
+  assert.equal(addRenewalCycle("2026-12-14", "weekly"), "2026-12-21");
+  assert.equal(addRenewalCycle("2026-12-14", "yearly"), "2027-12-14");
+  assert.equal(addRenewalCycle("2026-12-14", "none"), null);
+  assert.equal(normalizeRenewalCycle("bogus"), "none");
+  assert.equal(renewalCycleLabel("monthly"), "每月");
+});
+
+test("renewItem extends from expiry when active, from today when expired, and resets credits", () => {
+  const active = renewItem(item({ renewalCycle:"monthly", remainingCredits:10 }), now);
+  assert.equal(active.expiresAt, "2027-01-17");
+  assert.equal(active.remainingCredits, 1000);
+  assert.equal(active.lastRenewedAt, "2026-12-14");
+  const expired = renewItem(item({ renewalCycle:"monthly", expiresAt:"2026-11-01" }), now);
+  assert.equal(expired.expiresAt, "2027-01-14");
+  assert.equal(renewItem(item({ renewalCycle:"none" }), now), null);
+  assert.ok(validateItem(item({ renewalCycle:"bogus" })).length > 0);
+});
+
+test("renewal fields survive JSON and CSV round-trips and presets carry a cycle", () => {
+  const [parsed] = parseImport(JSON.stringify({ items:[{ name:"Manus", renewalCycle:"yearly", lastRenewedAt:"2026-12-01" }] }));
+  assert.equal(parsed.renewalCycle, "yearly");
+  assert.equal(parsed.lastRenewedAt, "2026-12-01");
+  const [csvParsed] = parseCsv(toCsv([item({ renewalCycle:"quarterly", lastRenewedAt:"2026-12-02" })]));
+  assert.equal(csvParsed.renewalCycle, "quarterly");
+  assert.equal(csvParsed.lastRenewedAt, "2026-12-02");
+  assert.equal(presetFormValues("chatgpt").renewalCycle, "monthly");
+  assert.equal(presetFormValues("openrouter").renewalCycle, "none");
 });
