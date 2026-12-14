@@ -21,6 +21,7 @@ form { display:grid; grid-template-columns:repeat(4,1fr); gap:14px; }
 label { display:grid; gap:7px; font-size:13px; font-weight:700; color:var(--muted); }
 input,select { width:100%; padding:11px 12px; border:1px solid var(--line); border-radius:11px; background:var(--bg); color:var(--text); font:inherit; }
 .wide { grid-column:span 4; }
+.presets { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:4px 0 16px; } .presets-label { color:var(--muted); font-size:13px; font-weight:700; } #presetList { display:flex; gap:8px; flex-wrap:wrap; } .preset-btn { padding:8px 13px; border-radius:999px; background:var(--bg); color:var(--text); border:1px solid var(--line); } .preset-btn:hover { border-color:var(--accent); color:var(--accent); } .preset-hint { color:var(--muted); font-size:13px; line-height:1.6; }
 .toolbar { display:grid; grid-template-columns:1fr 220px; gap:12px; margin:18px 0; }
 .cards { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; }
 .card { padding:20px; } .card-head { display:flex; justify-content:space-between; gap:12px; } .card h3 { margin:0; font-size:21px; } .plan,.notes,.privacy { color:var(--muted); line-height:1.6; }

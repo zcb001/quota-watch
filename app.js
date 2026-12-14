@@ -1,4 +1,4 @@
-import { STORAGE_KEY, expiringItems, parseCsv, parseImport, remainingPercent, sortItems, statusFor, summarize, toCsv, validateItem } from "./logic.js";
+import { SERVICE_PRESETS, STORAGE_KEY, expiringItems, getPreset, parseCsv, parseImport, presetFormValues, remainingPercent, sortItems, statusFor, summarize, toCsv, validateItem } from "./logic.js";
 
 const $ = (id) => document.getElementById(id);
 let items = load();
@@ -62,9 +62,9 @@ $("itemForm").addEventListener("submit", (event) => {
   if (errors.length) { $("message").textContent = errors.join("；"); return; }
   const index = items.findIndex((entry) => entry.id === item.id);
   if (index >= 0) items[index] = item; else items.push(item);
-  save(); event.target.reset(); $("unit").value = "credits"; $("id").value = ""; $("formTitle").textContent = "添加服务"; $("message").textContent = ""; render();
+  save(); event.target.reset(); $("unit").value = "credits"; $("id").value = ""; $("formTitle").textContent = "添加服务"; $("message").textContent = ""; $("presetHint").textContent = ""; render();
 });
-$("resetBtn").addEventListener("click", () => { $("itemForm").reset(); $("unit").value = "credits"; $("id").value = ""; $("formTitle").textContent = "添加服务"; });
+$("resetBtn").addEventListener("click", () => { $("itemForm").reset(); $("unit").value = "credits"; $("id").value = ""; $("formTitle").textContent = "添加服务"; $("presetHint").textContent = ""; });
 $("search").addEventListener("input", render);
 $("filter").addEventListener("change", render);
 $("cards").addEventListener("click", (event) => {
@@ -76,6 +76,19 @@ $("cards").addEventListener("click", (event) => {
     $("formTitle").textContent = `编辑 ${item.name}`; window.scrollTo({ top: 0, behavior: "smooth" });
   }
   if (deleteId && confirm("确定删除这条记录吗？")) { items = items.filter((entry) => entry.id !== deleteId); save(); render(); }
+});
+$("presetList").innerHTML = SERVICE_PRESETS.map((preset) =>
+  `<button type="button" class="preset-btn" data-preset="${preset.id}" title="${escapeHtml(preset.hint)}">${escapeHtml(preset.name)}</button>`).join("");
+$("presetList").addEventListener("click", (event) => {
+  const values = presetFormValues(event.target.dataset.preset);
+  if (!values) return;
+  // 预设是新建一条记录：清掉编辑中的 id，避免覆盖已有服务。
+  $("id").value = "";
+  for (const [key, value] of Object.entries(values)) $(key).value = value;
+  $("formTitle").textContent = `添加服务 · ${values.name} 预设`;
+  $("message").textContent = "";
+  $("presetHint").textContent = `${getPreset(event.target.dataset.preset).hint}。已预填名称、套餐、单位与官网，请补上你的额度、月费和到期日后保存。`;
+  $("totalCredits").focus();
 });
 $("sampleBtn").addEventListener("click", () => {
   const inDays = (days) => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);

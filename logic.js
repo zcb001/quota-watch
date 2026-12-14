@@ -1,5 +1,32 @@
 export const STORAGE_KEY = "quota-watch:v1";
 
+// 一键填入表单的服务预设。价格与额度随套餐变化，故月费与额度留空（0），
+// 只预填名称、常见套餐名、单位、币种、官网与填写提示，避免给出过期数字。
+export const SERVICE_PRESETS = Object.freeze([
+  Object.freeze({ id: "qoder", name: "Qoder", plan: "Bot Credits", unit: "credits", currency: "CNY", url: "https://qoder.com", notes: "填写 Bot 额度与到期日，临期优先使用", hint: "适合记录 Qoder 的 Bot 额度包与到期日" }),
+  Object.freeze({ id: "openrouter", name: "OpenRouter", plan: "API Credits", unit: "USD", currency: "USD", url: "https://openrouter.ai", notes: "填写账户余额（USD），无到期日可留空", hint: "适合记录 OpenRouter 的 API 余额" }),
+  Object.freeze({ id: "manus", name: "Manus", plan: "Pro", unit: "credits", currency: "CNY", url: "https://manus.im", notes: "填写当月 credits 与续费日期", hint: "适合记录 Manus 订阅 credits 与续费日" }),
+  Object.freeze({ id: "cursor", name: "Cursor", plan: "Pro", unit: "requests", currency: "USD", url: "https://cursor.com", notes: "填写当月用量上限与续费日期", hint: "适合记录 Cursor 订阅用量与续费日" }),
+  Object.freeze({ id: "chatgpt", name: "ChatGPT", plan: "Plus", unit: "quota", currency: "USD", url: "https://chatgpt.com", notes: "填写套餐续费日期，额度按实际限制记录", hint: "适合记录 ChatGPT 订阅续费日" }),
+]);
+
+export function getPreset(id) {
+  return SERVICE_PRESETS.find((preset) => preset.id === id) || null;
+}
+
+// 返回可直接写入表单的值（新对象，修改它不会污染预设本身）；未知 id 返回 null。
+export function presetFormValues(id) {
+  const preset = getPreset(id);
+  if (!preset) return null;
+  return {
+    name: preset.name, plan: preset.plan,
+    totalCredits: 0, remainingCredits: 0,
+    unit: preset.unit, monthlyCost: 0,
+    currency: preset.currency, expiresAt: "",
+    url: preset.url, notes: preset.notes,
+  };
+}
+
 export function daysUntil(dateString, now = new Date()) {
   if (!dateString) return null;
   const target = new Date(`${dateString}T00:00:00`);
