@@ -2010,14 +2010,14 @@ test("page ships a CSP and referrer policy, app escapes record ids", () => {
 // ===== 第 20 次定时迭代：v1.0 发布打磨与完整回归 =====
 const readProjectFile = (name) => readFileSync(new URL(`../${name}`, import.meta.url), "utf8");
 
-test("v1.0 version is consistent across package, service worker, changelog and page", () => {
-  assert.equal(APP_VERSION, "1.0.0");
+test("v2.0 version is consistent across package, service worker, changelog and page", () => {
+  assert.equal(APP_VERSION, "2.0.0");
   assert.equal(JSON.parse(readProjectFile("package.json")).version, APP_VERSION);
   assert.match(readProjectFile("sw.js"), new RegExp(`quota-watch-v${APP_VERSION.replaceAll(".", "\\.")}`));
   assert.match(readProjectFile("CHANGELOG.md"), new RegExp(`^## v${APP_VERSION.replaceAll(".", "\\.")} `, "m"));
   assert.match(readProjectFile("index.html"), /id="appVersion"/);
   assert.match(readProjectFile("app.js"), /QuotaWatch v\$\{APP_VERSION\}/);
-  assert.match(buildMarkdownReport({ items: [item()], now }), /QuotaWatch v1\.0\.0/);
+  assert.match(buildMarkdownReport({ items: [item()], now }), /QuotaWatch v2\.0\.0/);
 });
 
 test("full backup carries appVersion and old backups without it still restore", () => {
@@ -2026,7 +2026,7 @@ test("full backup carries appVersion and old backups without it still restore", 
   const preview = previewBackupImport(JSON.stringify(backup));
   assert.equal(preview.backupAppVersion, APP_VERSION);
   assert.equal(preview.unknownFields.includes("appVersion"), false);
-  assert.match(buildImportPreviewMarkdown(preview, { now }), /备份应用版本：QuotaWatch v1\.0\.0/);
+  assert.match(buildImportPreviewMarkdown(preview, { now }), /备份应用版本：QuotaWatch v2\.0\.0/);
   const legacy = { ...backup }; delete legacy.appVersion;
   assert.equal(parseBackup(JSON.stringify(legacy)).appVersion, "");
   assert.equal(previewBackupImport(JSON.stringify(legacy)).backupAppVersion, "");
@@ -2074,7 +2074,7 @@ test("PWA manifest and service worker only cache existing same-origin assets", (
   assert.match(sw, /request\.mode === "navigate"/);
 });
 
-test("v1.0 end-to-end: full backup round-trips every collection unchanged", () => {
+test("v2.0 end-to-end: full backup round-trips every collection unchanged", () => {
   const data = {
     items: [item({ category: "编程工具", tags: ["编程", "额度包"], currency: "CNY", url: "https://qoder.com" })],
     skills: [{ id: "s1", name: "photo-retouch", version: "1.0.0", latestVersion: "1.1.0" }],
