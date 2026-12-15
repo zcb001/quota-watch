@@ -1,5 +1,8 @@
 {
   "description": "Local-first tracker for AI subscriptions, credits, Skills, prompts, and model usage.",
+  "engines": {
+    "node": ">=20"
+  },
   "license": "MIT",
   "name": "quota-watch",
   "private": true,
@@ -8,5 +11,5 @@
     "test": "node --test"
   },
   "type": "module",
-  "version": "0.6.0"
+  "version": "1.0.0"
 }
