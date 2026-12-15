@@ -1,7 +1,7 @@
-// 第 20 次定时迭代：v1.0 发布打磨。APP_VERSION 是版本号的单一来源，
+// v2.0 纯后端版。APP_VERSION 是版本号的单一来源，
 // 页脚、全量备份与 Markdown 报告都引用它；package.json、sw.js 缓存名与
 // CHANGELOG 顶部版本由回归测试校验与它一致，避免发版时漏改一处。
-export const APP_VERSION = "1.0.0";
+export const APP_VERSION = "2.0.0";
 export const STORAGE_KEY = "quota-watch:v1";
 
 // ===== 第 19 次定时迭代：安全加固 =====
@@ -2719,7 +2719,7 @@ export const UI_TRANSLATIONS = Object.freeze({
   "命令面板": "Command palette",
   "搜索板块或动作，↑↓ 选择，Enter 执行，Esc 关闭": "Search sections or actions; ↑↓ to select, Enter to run, Esc to close",
   "没有匹配的命令。": "No matching commands.",
-  "数据只保存在当前浏览器 localStorage 中，不会上传。换设备前请先导出 JSON。": "Data is stored only in this browser's localStorage and is never uploaded. Export JSON before switching devices.",
+  "数据保存在后端 SQLite 数据库中，多设备打开同一后端即可同步。API Key 查询仍由浏览器直连，不经后端。": "Data is stored in the backend SQLite database and syncs across devices using the same backend. API-key lookups still go directly from the browser, never through the backend.",
   "查看已归档服务": "View archived services",
   "查看未归档服务": "View active services",
   "导入服务（预览校验）": "Import services (preview & validate)",
@@ -3095,10 +3095,10 @@ export function buildCalendarIcs(options = {}) {
 }
 
 // ===== 第 15 次定时迭代：数据备份提醒 =====
-// 数据只存在浏览器 localStorage，清除浏览器数据或换设备即丢失。
+// v2.0 数据存后端 SQLite；备份提醒仍用于定期导出全量备份防丢。
 // 本地记录上次全量备份导出时间与数据指纹：从未备份、或超过提醒
 // 周期且数据已变化时提醒；数据与上次备份一致时不重复催导出。
-// 提醒状态（上次备份时间、延后、指纹）只存本机，不写进备份文件；
+// 提醒状态存后端 settings，不写进备份文件；
 // 只有开关与周期设置随全量备份导出。指纹只是变更检测用的校验和，
 // 不是加密，也不能用来恢复数据。
 export const BACKUP_REMINDER_KEY = "quota-watch:backup-reminder:v1";

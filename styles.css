@@ -166,3 +166,6 @@ main:focus { outline:none; }
   .progress i { background:Highlight; forced-color-adjust:none; }
   .card.selected { outline:2px solid Highlight; }
 }
+.backend-banner { position:sticky; top:0; z-index:60; display:flex; gap:12px; align-items:center; justify-content:center; flex-wrap:wrap; padding:12px 16px; background:var(--badge-danger-bg); color:var(--danger); font-weight:700; border-bottom:1px solid var(--danger); }
+.backend-banner[hidden] { display:none; }
+.backend-banner button { padding:6px 12px; border-radius:8px; background:var(--card); color:var(--text); border:1px solid var(--line); }

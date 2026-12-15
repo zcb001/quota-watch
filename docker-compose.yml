@@ -1,0 +1,12 @@
+services:
+  quota-watch:
+    build: .
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/app/data
+    environment:
+      # 部署到局域网/公网时务必设置访问令牌：
+      # QUOTAWATCH_TOKEN: "改成一段长随机字符串"
+      QUOTAWATCH_TOKEN: "${QUOTAWATCH_TOKEN:-}"
+    restart: unless-stopped

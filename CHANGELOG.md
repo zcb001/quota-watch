@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.0.0 — 2026-12-15
+
+- **纯后端版（破坏性变更）**：改为 FastAPI + SQLite 自托管架构，后端同源托管前端；业务数据（服务、Skills、模板、用量、价格预设、状态页、预算与全部偏好）只存服务端 SQLite，不再使用浏览器 localStorage 存业务数据（仅保留访问令牌与语言/主题/排序首屏缓存）
+- 数据表：`services` 结构化列，其余集合独立表（id + JSON payload），`settings` 键值表；主键沿用前端字符串 id；数据库默认 `data/quota-watch.db`（WAL），可用 `QUOTAWATCH_DB` 覆盖
+- API：`GET /api/health`、`GET/PUT /api/state` 全量读写、各集合 REST CRUD、`GET /api/backup` 与 `POST /api/backup/import`（与既有全量备份同格式）；入参校验限制类型/长度、链接只放行 http/https、拒绝重复 id 与未知设置项
+- 前端启动从后端加载、修改防抖同步；保存失败横幅提示且内存数据不丢；后端不可达显示明确错误（无离线降级）；首次启动数据库为空时自动迁移旧版 localStorage 数据并清除旧业务键
+- 可选访问令牌 `QUOTAWATCH_TOKEN`（设置后 /api/* 需 Bearer 鉴权，前端 401 时提示输入）；默认监听 127.0.0.1，Docker 内 0.0.0.0
+- 新增 Dockerfile、docker-compose.yml（数据卷 ./data）、.gitignore；GitHub Actions 增加 Python 后端测试 job
+- API Key 查询仍由浏览器直连第三方，不经后端、不落库；PWA 静态资源可缓存，/api/ 永不缓存
+- 注意：v2.0 需要运行后端，GitHub Pages 等纯静态托管不再可用
+
 ## v1.0.0 — 2026-12-15
 
 - v1.0 发布打磨与完整回归（第 20 次定时迭代，20 次迭代收官）：版本号收敛为单一来源 `APP_VERSION`，页脚、全量备份（新增 `appVersion` 字段，导入预览与校验报告会显示备份来自哪个版本，旧备份无此字段照常恢复）与 Markdown 报告统一引用；`package.json`、Service Worker 缓存名与本文件顶部版本由回归测试校验一致，发版漏改任何一处都会测试失败

@@ -6,7 +6,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-Xsajc94OTJ7BV8g9YavJpj887zJCQnmspdruI3vuBLU='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https: http:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'" />
   <meta name="referrer" content="no-referrer" />
   <title>QuotaWatch · AI 额度到期管家</title>
-  <meta name="description" content="本地优先的 AI 订阅与额度到期管理工具，不上传账号和用量数据。" />
+  <meta name="description" content="自托管的 AI 订阅与额度到期管理工具，数据存后端 SQLite，API Key 不经后端。" />
   <link rel="stylesheet" href="styles.css" />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
@@ -27,10 +27,11 @@
   </script>
 </head>
 <body>
+  <div id="backendBanner" class="backend-banner" role="alert" hidden></div>
   <a class="skip-link" href="#mainContent">跳到主要内容</a>
   <header class="hero">
     <div>
-      <p class="eyebrow">LOCAL-FIRST · OPEN SOURCE</p>
+      <p class="eyebrow">SELF-HOSTED · OPEN SOURCE</p>
       <h1>QuotaWatch</h1>
       <p>把 Qoder、OpenRouter、Manus 等 AI 工具的额度、月费和到期日放在一处，别让付费额度悄悄过期。</p>
     </div>
@@ -505,7 +506,7 @@
       <div class="panel-head"><h2>键盘快捷键</h2></div>
       <ul id="shortcutList" class="shortcut-list"></ul>
     </section>
-    <p class="privacy">数据只保存在当前浏览器 localStorage 中，不会上传。换设备前请先导出 JSON。 <span id="appVersion" data-no-i18n></span></p>
+    <p class="privacy">数据保存在后端 SQLite 数据库中，多设备打开同一后端即可同步。API Key 查询仍由浏览器直连，不经后端。 <span id="appVersion" data-no-i18n></span></p>
   </main>
 
 

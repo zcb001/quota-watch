@@ -4,7 +4,7 @@ const $ = (id) => document.getElementById(id);
 // 第 18 次定时迭代：无障碍与键盘操作。程序滚动尊重系统「减少动态效果」。
 const reducedMotionQuery = matchMedia("(prefers-reduced-motion: reduce)");
 const scrollBehavior = () => scrollBehaviorForMotion(reducedMotionQuery.matches);
-let items = load();
+let items = [];
 // 排序偏好只存本地；未知或旧值回退到默认的紧急程度排序。
 let sortOption = normalizeSortOption(localStorage.getItem(SORT_PREFERENCE_KEY));
 // 第 11 次定时迭代：英文界面切换。语言偏好只存本地并随全量备份导出；
@@ -16,17 +16,125 @@ let themePreference = normalizeTheme(localStorage.getItem(THEME_KEY));
 // 第 15 次定时迭代：数据备份提醒。上次备份时间、延后与数据指纹只存
 // 本机；只有开关与周期设置随全量备份导出。数据分区变量在后面才
 // 初始化，backupReminderReady 置真前不渲染，避免引用未初始化变量。
-let backupReminderState = normalizeBackupReminderState((() => {
-  try { return JSON.parse(localStorage.getItem(BACKUP_REMINDER_KEY)) || {}; } catch { return {}; }
-})());
+let backupReminderState = normalizeBackupReminderState({});
 let backupReminderReady = false;
-function saveBackupReminderState() {
-  localStorage.setItem(BACKUP_REMINDER_KEY, JSON.stringify(backupReminderState));
-}
+function saveBackupReminderState() { persistState(); }
 function scheduleBackupReminderRender() {
   if (backupReminderReady) queueMicrotask(renderBackupReminder);
 }
 const L = (text) => localizeText(text, language);
+
+// ===== v2.0 纯后端：业务数据全部存服务端 SQLite =====
+// localStorage 只保留访问令牌与语言/主题/排序首屏缓存；
+// 后端不可达时显示横幅且不降级到本地存储，避免数据分叉。
+const TOKEN_KEY = "quota-watch:token";
+let stateReady = false;
+let persistTimer = null;
+let persistInFlight = false;
+let persistDirty = false;
+
+function backendBanner() {
+  let banner = $("backendBanner");
+  if (!banner) {
+    banner = document.createElement("div");
+    banner.id = "backendBanner";
+    banner.className = "backend-banner";
+    banner.setAttribute("role", "alert");
+    banner.hidden = true;
+    document.body.prepend(banner);
+  }
+  return banner;
+}
+function showBackendBanner(message, retryLabel = "", onRetry = null) {
+  const banner = backendBanner();
+  banner.replaceChildren();
+  const text = document.createElement("span");
+  text.textContent = message;
+  banner.append(text);
+  if (retryLabel && onRetry) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = retryLabel;
+    button.addEventListener("click", onRetry);
+    banner.append(button);
+  }
+  const close = document.createElement("button");
+  close.type = "button";
+  close.textContent = "关闭";
+  close.addEventListener("click", () => { banner.hidden = true; });
+  banner.append(close);
+  banner.hidden = false;
+}
+function hideBackendBanner() { const b = $("backendBanner"); if (b) b.hidden = true; }
+
+async function apiFetch(path, options = {}, retried = false) {
+  const token = localStorage.getItem(TOKEN_KEY) || "";
+  const response = await fetch(path, {
+    ...options,
+    headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(options.headers || {}) },
+  });
+  if (response.status === 401 && !retried) {
+    const entered = prompt("后端已启用访问令牌，请输入令牌：");
+    if (entered) {
+      localStorage.setItem(TOKEN_KEY, entered.trim());
+      return apiFetch(path, options, true);
+    }
+  }
+  if (!response.ok) {
+    let detail = "";
+    try { detail = (await response.json()).detail || ""; } catch { /* 非 JSON 错误 */ }
+    throw new Error(detail || `后端请求失败（HTTP ${response.status}）`);
+  }
+  return response.status === 204 ? null : response.json();
+}
+
+function collectState() {
+  return {
+    items, skills, templates, usage, modelPrices, statusPages,
+    settings: {
+      budget: budgetSettings, sortOption, language, theme: themePreference,
+      backupReminder: { enabled: backupReminderState.enabled, intervalDays: backupReminderState.intervalDays },
+      backupReminderState,
+    },
+  };
+}
+
+async function flushPersist() {
+  if (!stateReady || persistInFlight) return;
+  persistInFlight = true;
+  persistDirty = false;
+  try {
+    await apiFetch("/api/state", { method: "PUT", body: JSON.stringify(collectState()) });
+    hideBackendBanner();
+  } catch (error) {
+    persistDirty = true; // 内存数据保留，等待重试，不丢修改
+    showBackendBanner(`保存到后端失败：${error.message}。修改仍保留在本页，请确认后端运行后重试。`,
+      "重试保存", () => flushPersist());
+  } finally {
+    persistInFlight = false;
+    if (persistDirty && stateReady) {
+      // 保存期间又有新修改时再发一次；失败时不自动循环，等用户点重试
+      if (!backendBanner().hidden) return;
+      persistTimer = setTimeout(flushPersist, 400);
+    }
+  }
+}
+function persistState() {
+  if (!stateReady) return;
+  persistDirty = true;
+  clearTimeout(persistTimer);
+  persistTimer = setTimeout(flushPersist, 400);
+}
+window.addEventListener("beforeunload", () => {
+  if (!stateReady || !persistDirty) return;
+  const token = localStorage.getItem(TOKEN_KEY) || "";
+  fetch("/api/state", {
+    method: "PUT", keepalive: true,
+    headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: JSON.stringify(collectState()),
+  }).catch(() => {});
+});
+
 // 第 14 次定时迭代：分类、标签与批量编辑。勾选状态只存内存，刷新即清空，
 // 不写入本地数据；分类/标签随服务记录一起保存与导出。
 const selectedItemIds = new Set();
@@ -125,11 +233,7 @@ $("undoDismissBtn")?.addEventListener("click", () => {
   renderUndoToast();
 });
 
-function load() {
-  try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; }
-  catch { return []; }
-}
-function save() { localStorage.setItem(STORAGE_KEY, JSON.stringify(items)); scheduleBackupReminderRender(); }
+function save() { persistState(); scheduleBackupReminderRender(); }
 function money(value, currency = "CNY") { try { return new Intl.NumberFormat(language, { style:"currency", currency }).format(Number(value || 0)); } catch { return `${currency} ${Number(value || 0)}`; } }
 
 function renderCategoryTagFilters() {
@@ -267,7 +371,8 @@ renderSortOptions();
 function applySortOption(value) {
   sortOption = normalizeSortOption(value);
   $("sortSelect").value = sortOption;
-  localStorage.setItem(SORT_PREFERENCE_KEY, sortOption);
+  localStorage.setItem(SORT_PREFERENCE_KEY, sortOption); // 首屏缓存，权威值在后端
+  persistState();
   render();
 }
 $("sortSelect").value = sortOption;
@@ -516,8 +621,7 @@ $("appVersion").textContent = `QuotaWatch v${APP_VERSION}`;
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 
 
-function loadList(key) { try { return JSON.parse(localStorage.getItem(key)) || []; } catch { return []; } }
-function saveList(key, value) { localStorage.setItem(key, JSON.stringify(value)); scheduleBackupReminderRender(); }
+function saveList(key, value) { persistState(); scheduleBackupReminderRender(); }
 async function copyText(text, button) {
   try { await navigator.clipboard.writeText(text); const old = button.textContent; button.textContent = "已复制"; setTimeout(() => button.textContent = old, 1200); }
   catch { prompt("复制下面的内容：", text); }
@@ -525,7 +629,7 @@ async function copyText(text, button) {
 function tagsHtml(tags = []) { return tags.length ? `<div class="tags">${tags.map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`).join("")}</div>` : ""; }
 
 // Skills 收藏夹
-let skills = loadList(SKILLS_KEY).map(normalizeSkill);
+let skills = [];
 function renderSkills() {
   const visible = searchSkills(skills, $("skillSearch").value);
   $("skillList").innerHTML = visible.length ? visible.map((skill) => `<article class="mini-item">
@@ -626,7 +730,7 @@ function renderCost() {
 $("costForm").addEventListener("input", renderCost);
 
 // Prompt / Skill 模板库
-let templates = loadList(TEMPLATES_KEY).map(normalizeTemplate);
+let templates = [];
 function renderTemplates() {
   const visible = searchTemplates(templates, $("templateSearch").value);
   $("templateList").innerHTML = visible.length ? visible.map((template) => `<article class="mini-item">
@@ -672,7 +776,7 @@ $("templateImportInput").addEventListener("change", async (event) => {
 });
 
 // 模型调用用量记录
-let usage = loadList(USAGE_KEY).map(normalizeUsage);
+let usage = [];
 function renderUsage() {
   const summary = summarizeUsage(usage);
   $("usageSummary").innerHTML = summary.length ? summary.map((entry) => `<article><span>${escapeHtml(entry.model)}</span><strong>${money(entry.cost, entry.currency)}</strong><span>${entry.requests.toLocaleString()} 次请求 · ${entry.totalTokens.toLocaleString()} Token</span></article>`).join("") : "";
@@ -874,7 +978,7 @@ function downloadFile(name, content, type) {
 }
 
 // 1. 模型价格预设库
-let modelPrices = loadList(MODEL_PRICES_KEY).map(normalizeModelPrice);
+let modelPrices = [];
 function renderModelPrices() {
   const visible = searchModelPrices(modelPrices, $("priceSearch").value);
   $("priceList").innerHTML = visible.length ? visible.map((entry) => `<article class="mini-item">
@@ -1033,7 +1137,7 @@ function renderExhaustion() {
 $("exhaustForm").addEventListener("input", renderExhaustion);
 
 // 6. AI 服务状态页收藏
-let statusPages = loadList(STATUS_PAGES_KEY).map(normalizeStatusPage);
+let statusPages = [];
 function renderStatusPages() {
   const visible = searchStatusPages(statusPages, $("statusSearch").value);
   $("statusList").innerHTML = visible.length ? visible.map((entry) => `<article class="mini-item">
@@ -1053,7 +1157,7 @@ $("statusList").addEventListener("click", (event) => {
 });
 
 // 7. 预算告警阈值
-let budgetSettings = normalizeBudgetSettings((() => { try { return JSON.parse(localStorage.getItem(BUDGET_KEY)) || {}; } catch { return {}; } })());
+let budgetSettings = normalizeBudgetSettings({});
 function renderBudget() {
   const monthlyCost = summarize(items).monthlyCost;
   const status = budgetStatus({ monthlyCost, budget:budgetSettings.budget, alertPercent:budgetSettings.alertPercent });
@@ -1065,7 +1169,7 @@ $("budgetAmount").value = budgetSettings.budget;
 $("budgetAlertPercent").value = budgetSettings.alertPercent;
 $("budgetForm").addEventListener("input", () => {
   budgetSettings = normalizeBudgetSettings({ ...budgetSettings, budget:Number($("budgetAmount").value) || 0, alertPercent:Number($("budgetAlertPercent").value) || 0 });
-  localStorage.setItem(BUDGET_KEY, JSON.stringify(budgetSettings)); renderBudget();
+  persistState(); renderBudget();
 });
 new MutationObserver(renderBudget).observe($("statCost"), { childList:true, characterData:true, subtree:true });
 
@@ -1131,7 +1235,7 @@ $("annualCostForm").addEventListener("input", () => {
     annualBudget: Number($("annualBudgetAmount").value) || 0,
     annualCurrency: $("annualBudgetCurrency").value,
     annualAlertPercent: Number($("annualAlertPercent").value) || 0 });
-  localStorage.setItem(BUDGET_KEY, JSON.stringify(budgetSettings));
+  persistState();
   renderAnnualCosts();
 });
 $("annualCopyBtn").addEventListener("click", (event) => copyText(buildAnnualCostMarkdown(annualCostOptions()), event.target));
@@ -1230,7 +1334,7 @@ $("backupImportInput").addEventListener("change", async (event) => {
       const data = preview.data;
       items = data.items; skills = data.skills; templates = data.templates; usage = data.usage;
       modelPrices = data.modelPrices; statusPages = data.statusPages;
-      if (data.budget) { budgetSettings = normalizeBudgetSettings(data.budget); $("budgetAmount").value = budgetSettings.budget; $("budgetAlertPercent").value = budgetSettings.alertPercent; syncAnnualCostForm(); localStorage.setItem(BUDGET_KEY, JSON.stringify(budgetSettings)); }
+      if (data.budget) { budgetSettings = normalizeBudgetSettings(data.budget); $("budgetAmount").value = budgetSettings.budget; $("budgetAlertPercent").value = budgetSettings.alertPercent; syncAnnualCostForm(); persistState(); }
       applySortOption(data.sortOption);
       applyLanguage(data.language);
       applyTheme(data.theme);
@@ -1514,13 +1618,14 @@ function refreshFormTitle() {
 }
 function applyLanguage(value) {
   language = normalizeLanguage(value);
-  localStorage.setItem(LANGUAGE_KEY, language);
+  localStorage.setItem(LANGUAGE_KEY, language); // 首屏缓存，权威值在后端
+  persistState();
   document.documentElement.lang = language;
   document.title = L("QuotaWatch · AI 额度到期管家");
   document.querySelector('meta[name="description"]')?.setAttribute("content",
     language === "en"
-      ? "A local-first tracker for AI subscriptions and credit expiry. No account or usage data is uploaded."
-      : "本地优先的 AI 订阅与额度到期管理工具，不上传账号和用量数据。");
+      ? "A self-hosted tracker for AI subscriptions and credit expiry. Data lives in backend SQLite; API keys never pass through the backend."
+      : "自托管的 AI 订阅与额度到期管理工具，数据存后端 SQLite，API Key 不经后端。");
   $("langToggleBtn").textContent = language === "en" ? "中文" : "English";
   $("langToggleBtn").setAttribute("aria-label",
     language === "en" ? "Switch to Chinese" : "切换到英文界面");
@@ -1545,7 +1650,8 @@ $("langToggleBtn").addEventListener("click", () =>
 const systemDarkQuery = matchMedia("(prefers-color-scheme: dark)");
 function applyTheme(value) {
   themePreference = normalizeTheme(value);
-  localStorage.setItem(THEME_KEY, themePreference);
+  localStorage.setItem(THEME_KEY, themePreference); // 首屏缓存，权威值在后端
+  persistState();
   const resolved = resolveTheme(themePreference, systemDarkQuery.matches);
   document.documentElement.dataset.themePreference = themePreference;
   document.documentElement.dataset.theme = resolved;
@@ -1567,3 +1673,87 @@ new MutationObserver((mutations) => {
   }
 }).observe(document.body, { childList: true, subtree: true });
 applyLanguage(language);
+
+
+// ===== 启动：从后端加载全部数据；空库时迁移旧版 localStorage 数据 =====
+function legacyLocalState() {
+  const read = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
+  const legacyItems = read(STORAGE_KEY);
+  const legacy = {
+    items: Array.isArray(legacyItems) ? parseImport(JSON.stringify({ items: legacyItems })) : [],
+    skills: (read(SKILLS_KEY) || []).map(normalizeSkill),
+    templates: (read(TEMPLATES_KEY) || []).map(normalizeTemplate),
+    usage: (read(USAGE_KEY) || []).map(normalizeUsage),
+    modelPrices: (read(MODEL_PRICES_KEY) || []).map(normalizeModelPrice),
+    statusPages: (read(STATUS_PAGES_KEY) || []).map(normalizeStatusPage),
+    settings: {},
+  };
+  const budget = read(BUDGET_KEY);
+  if (budget) legacy.settings.budget = normalizeBudgetSettings(budget);
+  if (localStorage.getItem(SORT_PREFERENCE_KEY)) legacy.settings.sortOption = sortOption;
+  if (localStorage.getItem(LANGUAGE_KEY)) legacy.settings.language = language;
+  if (localStorage.getItem(THEME_KEY)) legacy.settings.theme = themePreference;
+  const reminder = read(BACKUP_REMINDER_KEY);
+  if (reminder) legacy.settings.backupReminderState = normalizeBackupReminderState(reminder);
+  const hasData = ["items", "skills", "templates", "usage", "modelPrices", "statusPages"]
+    .some((key) => legacy[key].length > 0);
+  return hasData ? legacy : null;
+}
+
+async function initBackend() {
+  let state;
+  try {
+    state = await apiFetch("/api/state");
+  } catch (error) {
+    showBackendBanner(`无法连接 QuotaWatch 后端：${error.message}。v2.0 为纯后端版，请先启动后端（python -m backend.app 或 docker compose up）再刷新本页。`,
+      "重新连接", () => initBackend());
+    return;
+  }
+  const serverEmpty = ["items", "skills", "templates", "usage", "modelPrices", "statusPages"]
+    .every((key) => !(state[key] || []).length)
+    && !Object.keys(state.settings || {}).length;
+  let migrated = false;
+  if (serverEmpty) {
+    const legacy = legacyLocalState();
+    if (legacy) {
+      try {
+        await apiFetch("/api/state", { method: "PUT", body: JSON.stringify(legacy) });
+        state = legacy;
+        migrated = true;
+        for (const key of [STORAGE_KEY, SKILLS_KEY, TEMPLATES_KEY, USAGE_KEY,
+          MODEL_PRICES_KEY, STATUS_PAGES_KEY, BUDGET_KEY, BACKUP_REMINDER_KEY]) {
+          localStorage.removeItem(key);
+        }
+      } catch (error) {
+        showBackendBanner(`检测到旧版浏览器数据，但迁移到后端失败：${error.message}。旧数据仍保留在浏览器中，未删除。`,
+          "重试", () => initBackend());
+        return;
+      }
+    }
+  }
+  items = state.items || [];
+  skills = (state.skills || []).map(normalizeSkill);
+  templates = (state.templates || []).map(normalizeTemplate);
+  usage = (state.usage || []).map(normalizeUsage);
+  modelPrices = (state.modelPrices || []).map(normalizeModelPrice);
+  statusPages = (state.statusPages || []).map(normalizeStatusPage);
+  const settings = state.settings || {};
+  if (settings.budget) budgetSettings = normalizeBudgetSettings(settings.budget);
+  if (settings.backupReminderState) backupReminderState = normalizeBackupReminderState(settings.backupReminderState);
+  else if (settings.backupReminder) backupReminderState = normalizeBackupReminderState(settings.backupReminder);
+  $("budgetAmount").value = budgetSettings.budget;
+  $("budgetAlertPercent").value = budgetSettings.alertPercent;
+  syncAnnualCostForm();
+  if (settings.sortOption) applySortOption(settings.sortOption);
+  if (settings.theme) applyTheme(settings.theme);
+  applyLanguage(settings.language || language);
+  renderAnnualCosts();
+  renderBackupReminder();
+  stateReady = true;
+  if (migrated) {
+    showBackendBanner("已把旧版浏览器中的数据迁移到后端 SQLite，旧业务数据已从浏览器清除。");
+  } else {
+    hideBackendBanner();
+  }
+}
+initBackend();

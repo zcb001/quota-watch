@@ -1,5 +1,5 @@
 {
-  "description": "Local-first tracker for AI subscriptions, credits, Skills, prompts, and model usage.",
+  "description": "Self-hosted tracker for AI subscriptions, credits, Skills, prompts, and model usage (FastAPI + SQLite).",
   "engines": {
     "node": ">=20"
   },
@@ -7,9 +7,9 @@
   "name": "quota-watch",
   "private": true,
   "scripts": {
-    "start": "python3 -m http.server 4173",
+    "start": "python3 -m backend.app",
     "test": "node --test"
   },
   "type": "module",
-  "version": "1.0.0"
+  "version": "2.0.0"
 }
